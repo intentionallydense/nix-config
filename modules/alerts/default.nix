@@ -14,7 +14,7 @@
 #
 # Deliberately NOT routed through Prometheus/Alertmanager: checking the system
 # directly means alerting keeps working even if Prometheus is down, and we get
-# full control over the ntfy message. Prometheus + Grafana stay for dashboards.
+# full control over the ntfy message. No dashboard stack is needed.
 #
 # Carbon-era checks dropped for a cloud VPS: SMART (virtual disk, no data) and
 # CPU temp (no thermal zones in a Hetzner VM). History: `fleet-final` tag.
@@ -37,7 +37,6 @@ let
     "calibre-web|http://localhost:8084/"
     "immich|http://localhost:2283/api/server/ping"
     "synapse|http://localhost:8008/health"
-    "grafana|http://localhost:3000/api/health"
   ];
 
   alertScript = pkgs.writeShellScript "tin-alert-check" ''

@@ -10,7 +10,7 @@
 #
 # Private key: sops `wireproxy/tin` — the "Classy Boar" Mullvad device, rotated
 # 2026-06-12 (first key touched chat logs). Address/peer below are per-key /
-# public metadata and fine in the clear. Exit: ch-zrh-wg-005 (Zurich, CH),
+# public metadata and fine in the clear. Exit: ch-zrh-wg-001 (Zurich, CH),
 # Sylvia's choice 2026-06-12.
 #
 # Inbound: Mullvad has no port forwarding (removed 2023), so slskd runs
@@ -30,10 +30,10 @@ let
   tunnel = {
     # Mullvad device "Classy Boar" — in-tunnel addresses assigned to this key.
     address = "10.67.241.173/32,fc00:bbbb:bbbb:bb01::4:f1ac/128";
-    # ch-zrh-wg-005 — verified against api.mullvad.net relay list 2026-06-12.
-    publicKey = "dV/aHhwG0fmp0XuvSvrdWjCtdyhPDDFiE/nuv/1xnRM=";
-    endpoint = "193.32.127.70:51820";
-    exit = "ch-zrh-wg-005 (Zurich, CH)";
+    # ch-zrh-wg-001 — verified against api.mullvad.net relay list 2026-09-18.
+    publicKey = "chvEpRH+05o+ESv8QLzNyY3Phirsym0mUvF03Kt7oCo=";
+    endpoint = "193.32.127.71:51820";
+    exit = "ch-zrh-wg-001 (Zurich, CH)";
   };
   socksPort = 1080;
 

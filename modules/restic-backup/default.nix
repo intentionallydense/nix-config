@@ -6,8 +6,8 @@
 # thing: immich originals (the irreplaceable core), full postgres dumps,
 # synapse media + signing keys, navidrome/calibre state, books, and the music
 # library (40 GB; re-downloadable in principle, curated pain in practice).
-# The vault (~/rubidium) is deliberately absent — Obsidian Sync already
-# replicates it to germanium and Obsidian's servers.
+# The retired vault replica (~/rubidium) is retained on disk. Active vault
+# sync and its recovery policy are managed on the laptop, not by this server.
 #
 # Layering:
 #   - services.postgresqlBackup dumps the whole cluster at 03:15 (backupAll:
@@ -68,11 +68,20 @@ in
       "/var/lib/calibre-web"
       "/srv/media/books"
       "/srv/media/music"
+      # Research projects: code, reports, derived results, GPU-run outputs.
+      "/home/iodide/projects"
     ];
     exclude = [
       # Regenerable immich derivatives — originals + DB are what matter.
       "/var/lib/immich/thumbs"
       "/var/lib/immich/encoded-video"
+      # Rebuildable environments and caches under ~/projects (name patterns
+      # without a slash match any path component).
+      ".venv"
+      ".judge-venv"
+      "__pycache__"
+      "node_modules"
+      ".cache"
     ];
 
     pruneOpts = [

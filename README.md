@@ -1,7 +1,7 @@
 # nix-config
 
 NixOS flake for **tin** — a Hetzner Cloud VPS (x86_64-linux) serving a personal
-media/photo/matrix stack, reachable tailnet-only.
+media/photo/matrix stack. Media services are tailnet-only; Matrix exposes 80/443.
 
 This repo used to manage a multi-host fleet (carbon, silicon, germanium); that
 layout is preserved at the [`fleet-final`](../../tree/fleet-final) tag. Naming
@@ -15,8 +15,13 @@ follows the periodic table: hosts are group 14, usernames are group 17 halides.
 - **Calibre-Web** — books (`modules/books`)
 - **Synapse + mautrix-signal** — Matrix homeserver + Signal bridge; the one
   service exposed on the public NIC, 80/443 (`modules/matrix`)
-- **Prometheus + Grafana** — monitoring (`modules/monitoring`)
-- **Headless Obsidian** — vault Sync replica on Xvfb (`modules/obsidian-vault`)
+- **Health alerts** — ntfy notifications + external heartbeat (`modules/alerts`)
+- **Backups** — PostgreSQL dumps and restic to B2 (`modules/restic-backup`)
+
+The laptop docks the MP3 player. Its SSH `echo-selection` helper still needs
+`/srv/media/music/scripts/mp3-sync`, `mp3-sync-env`, and `~/music_library`.
+Server USB sync units, monitoring dashboards, and headless Obsidian are retired.
+The old vault replica is retained on disk but no longer syncs after deployment.
 
 ## Structure
 
