@@ -10,7 +10,8 @@
 # the Apple Watch (no Tailscale on watchOS) can reach the client API from
 # anywhere. Surface is kept minimal:
 #   - only /_matrix, /_synapse/client and /.well-known/matrix/* are proxied;
-#     everything else on the vhost 404s, and non-SNI/bare-IP scans hit a
+#     everything else on the vhost redirects to the website on www (GitHub
+#     Pages — nothing served from tin), and non-SNI/bare-IP scans hit a
 #     default vhost that rejects the TLS handshake outright.
 #   - federation is fully OFF: no federation listener resource, empty
 #     federation_domain_whitelist, 8448 closed, no .well-known/matrix/server.
@@ -236,8 +237,8 @@
         '';
       };
 
-      # Nothing else lives on the apex (yet).
-      locations."/".return = "404";
+      # The website lives on GitHub Pages at www; the apex only redirects there.
+      locations."/".return = "301 https://www.intentiondense.net$request_uri";
     };
   };
 
