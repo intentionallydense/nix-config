@@ -20,6 +20,9 @@
     ./modules/restic-backup
     ./modules/matrix
     ./modules/tailnet-https
+    ./modules/swarmwatch
+    ./modules/agent-board
+    ./modules/with-secret
     ./modules/nix-ld
   ];
 
@@ -62,6 +65,8 @@
   # path. Preserve it even though USB device services now live on the laptop.
   systemd.tmpfiles.rules = [
     "L+ /home/${username}/music_library - - - - /srv/media/music"
+    # ChatGPT mobile's SSH OS probe uses only /usr/bin:/bin in PATH.
+    "L /usr/bin/uname - - - - ${pkgs.coreutils}/bin/uname"
   ];
 
   programs.fish.enable = true;
