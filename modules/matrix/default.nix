@@ -237,6 +237,17 @@
         '';
       };
 
+      # ATProto handle verification: lets the Delvetown (delve.town, an atproto
+      # PDS) account use intentiondense.net itself as its handle. Pure identity
+      # proof — serves only the account's public DID, no new attack surface.
+      # Exact-match, so it wins over the "/" redirect below.
+      locations."= /.well-known/atproto-did" = {
+        return = ''200 'did:plc:2cpn5aws7wlvjkliq2ytqdv5' '';
+        extraConfig = ''
+          default_type text/plain;
+        '';
+      };
+
       # The website lives on GitHub Pages at www; the apex only redirects there.
       locations."/".return = "301 https://www.intentiondense.net$request_uri";
     };
