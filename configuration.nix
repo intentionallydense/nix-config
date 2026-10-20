@@ -125,7 +125,7 @@
   # Cap the persistent journal. A crash-looping unit (the retired
   # claude-remote-control bridge) grew it to ~3.8 GB; 1 GB still holds weeks
   # of normal logs for every service here.
-  services.journald.extraConfig = "SystemMaxUse=1G";
+  services.journald.settings.Journal.SystemMaxUse = "1G";
 
   nix = {
     settings = {
@@ -207,13 +207,6 @@
     # `diffing run` reads it via GEMINI_API_KEY_FILE=/run/secrets/GEMINI_API_KEY.
     secrets.GEMINI_API_KEY = {
       owner = "iodide";
-    };
-    # Gmail app password for the connectome-lite mail tool
-    # (~/connectome/bin/connectome-mail reads /run/secrets/connectome-mail).
-    secrets.CONNECTOME_GMAIL_PASSWORD = {
-      owner = "iodide";
-      mode = "0400";
-      path = "/run/secrets/connectome-mail";
     };
   };
 

@@ -13,8 +13,13 @@
 # DNS: swarmwatch A record -> tin's public IP (no AAAA; tin has no public
 # IPv6). Cert: the *.intentiondense.net wildcard from modules/tailnet-https.
 #
+# Searches go through urlquery's REST API (since 2026-10-18, after their site
+# redesign removed the old endpoint). The API key is the urlquery_api_key
+# secret, readable by the service user only; the code reads it from the file
+# named by UQ_API_KEY_FILE.
+#
 # Used by: tin.
-{ pkgs, username, ... }:
+{ pkgs, config, username, ... }:
 let
   domain = "intentiondense.net";
   dir = "/home/${username}/projects/amaps-swarm/swarmwatch";
@@ -31,12 +36,21 @@ let
   '';
 in
 {
+  sops.secrets.urlquery_api_key = {
+    owner = username;
+    mode = "0400";
+    restartUnits = [ "swarmwatch.service" ];
+  };
+
   systemd.services.swarmwatch = {
     description = "swarmwatch: urlquery burst detector and pages";
     after = [ "network-online.target" "tailscaled.service" ];
     wants = [ "network-online.target" ];
     wantedBy = [ "multi-user.target" ];
-    environment.PYTHONUNBUFFERED = "1";
+    environment = {
+      PYTHONUNBUFFERED = "1";
+      UQ_API_KEY_FILE = config.sops.secrets.urlquery_api_key.path;
+    };
     serviceConfig = {
       Type = "simple";
       User = username;

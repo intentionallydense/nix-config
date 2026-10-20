@@ -43,25 +43,6 @@
   # Drop this when mautrix finishes the vodozemac migration.
   nixpkgs.config.permittedInsecurePackages = [ "olm-3.2.16" ];
 
-  # TEMP (2026-07-06): backport the usernameChangeSyncMessage capability from
-  # mautrix/signal main. Signal-server 409s device-linking when the new device
-  # is missing a capability the account's other devices advertise, and v26.06
-  # predates this one — QR login was impossible without it. The bridge merely
-  # advertises it (sync messages of that type are ignorable; worst case is a
-  # briefly-stale contact username). DROP once nixpkgs ships > v26.06.
-  nixpkgs.overlays = [
-    (final: prev: {
-      mautrix-signal = prev.mautrix-signal.overrideAttrs (old: {
-        postPatch = (old.postPatch or "") + ''
-          substituteInPlace pkg/signalmeow/provisioning.go \
-            --replace-fail \
-              '"spqr":               true,' \
-              '"spqr": true, "usernameChangeSyncMessage": true,'
-        '';
-      });
-    })
-  ];
-
   # ===========================================================================
   # Synapse — the homeserver. Client API only, loopback; nginx fronts it.
   # ===========================================================================

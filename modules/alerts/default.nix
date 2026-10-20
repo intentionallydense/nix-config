@@ -7,6 +7,10 @@
 #     the serving stack. Catches "tin is up but something on it is broken" —
 #     including failed oneshot timers (music-auto-import etc.), which land in
 #     `systemctl --failed` and get swept up here with no per-unit hooks.
+#     Also memory/swap pressure (/proc/meminfo).
+#   - ntfy daily digest (tin-update-check): low-urgency nags — pending reboot
+#     (booted kernel/initrd != current) and the age of the deployed nixpkgs pin.
+#     Sends nothing when there is nothing to report.
 #   - healthchecks.io (ping FROM tin, alert from outside): the checker pings a
 #     heartbeat URL every run. If tin dies, loses network, or the timer stops
 #     firing, the pings stop and healthchecks alerts — the case ntfy-from-tin
@@ -21,10 +25,19 @@
 #
 # The ntfy topic is a sops secret because the nix-config repo is public.
 # Used by: tin.
-{ pkgs, config, ... }:
+{ pkgs, config, inputs, ... }:
 let
   diskThreshold = 85;   # percent
   renotify = 21600;     # re-alert an unchanged problem after this many seconds (6h)
+  memAvailMinPct = 10;  # alert when MemAvailable < this % of MemTotal
+  swapUsedMaxPct = 50;  # alert when swap used > this % of SwapTotal
+  nixpkgsMaxAgeDays = 30; # daily digest flags a deployed nixpkgs pin older than this
+
+  # Locked nixpkgs commit time, baked in at build time (flake input metadata via
+  # specialArgs.inputs). This is the pin actually deployed, not whatever the
+  # working tree's flake.lock says, and needs no repo access at runtime.
+  nixpkgsLastModified = inputs.nixpkgs.lastModified or 0;
+  nixpkgsRev = inputs.nixpkgs.shortRev or "unknown";
 
   # Serving-stack liveness probes: "name|url", checked with a plain curl.
   # Catches hung-but-running services that the failed-units sweep misses
@@ -37,6 +50,10 @@ let
     "calibre-web|http://localhost:8084/"
     "immich|http://localhost:2283/api/server/ping"
     "synapse|http://localhost:8008/health"
+    # mautrix-go appservice health endpoint (unauthenticated; 200 once the bridge is up).
+    "mautrix-signal|http://127.0.0.1:${toString config.services.mautrix-signal.settings.appservice.port}/_matrix/mau/ready"
+    # swarmwatch's public-copy page (loopback; see modules/swarmwatch). Not /api/state: ~3 s, 170 KB.
+    "swarmwatch|http://127.0.0.1:8795/"
   ];
 
   alertScript = pkgs.writeShellScript "tin-alert-check" ''
@@ -60,6 +77,17 @@ let
     failed="$(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | paste -sd, -)"
     if [ -n "$failed" ]; then
       problems+=("failed units: $failed")
+    fi
+
+    # --- memory / swap pressure ---
+    read -r memtotal memavail swaptotal swapfree < <(awk '
+      /^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} /^SwapTotal:/ {st=$2} /^SwapFree:/ {sf=$2}
+      END {print t+0, a+0, st+0, sf+0}' /proc/meminfo)
+    if [ "$memtotal" -gt 0 ] && [ "$(( memavail * 100 / memtotal ))" -lt ${toString memAvailMinPct} ]; then
+      problems+=("memory available $(( memavail * 100 / memtotal ))% (< ${toString memAvailMinPct}%)")
+    fi
+    if [ "$swaptotal" -gt 0 ] && [ "$(( (swaptotal - swapfree) * 100 / swaptotal ))" -gt ${toString swapUsedMaxPct} ]; then
+      problems+=("swap used $(( (swaptotal - swapfree) * 100 / swaptotal ))% (> ${toString swapUsedMaxPct}%)")
     fi
 
     # --- HTTP liveness of the serving stack ---
@@ -105,6 +133,54 @@ let
     # Dead-man's-switch: healthchecks alerts when these pings STOP arriving.
     curl -fsS -m 10 "$(cat ${config.sops.secrets.hc_heartbeat_url.path})" >/dev/null || true
   '';
+
+  # Daily low-urgency digest. Silent unless something is worth a nag.
+  updateScript = pkgs.writeShellScript "tin-update-check" ''
+    set -uo pipefail
+
+    NTFY_URL="$(cat ${config.sops.secrets.ntfy_alert_url.path})"
+    STATE_DIR="/var/lib/tin-update-check"
+    mkdir -p "$STATE_DIR"
+
+    send() { # $1=title $2=priority $3=tags $4=body
+      curl -s -m 10 -H "Title: $1" -H "Priority: $2" -H "Tags: $3" -d "$4" "$NTFY_URL" >/dev/null || true
+    }
+
+    items=()
+    now="$(date +%s)"
+
+    # --- pending reboot: booted kernel/modules/initrd differ from current system ---
+    changed=()
+    for f in kernel kernel-modules initrd; do
+      if [ "$(readlink -f /run/booted-system/$f)" != "$(readlink -f /run/current-system/$f)" ]; then
+        changed+=("$f")
+      fi
+    done
+    if [ "''${#changed[@]}" -gt 0 ]; then
+      booted="$(basename "$(dirname "$(readlink -f /run/booted-system/kernel)")")"
+      current="$(basename "$(dirname "$(readlink -f /run/current-system/kernel)")")"
+      items+=("reboot pending (''${changed[*]} changed): booted ''${booted#*-} -> current ''${current#*-}")
+    fi
+
+    # --- age of the deployed nixpkgs pin (baked in at build time) ---
+    pinned=${toString nixpkgsLastModified}
+    if [ "$pinned" -gt 0 ]; then
+      age_days="$(( (now - pinned) / 86400 ))"
+      if [ "$age_days" -gt ${toString nixpkgsMaxAgeDays} ]; then
+        items+=("nixpkgs pin ${nixpkgsRev} is $age_days days old (> ${toString nixpkgsMaxAgeDays}): nix flake update + rebuild")
+      fi
+    fi
+
+    [ "''${#items[@]}" -eq 0 ] && { printf '%s' "$now" > "$STATE_DIR/last-ok"; exit 0; }
+
+    # Context line: days since the current system generation was switched to.
+    gen="/nix/var/nix/profiles/$(readlink /nix/var/nix/profiles/system)"
+    switched="$(stat -c %Y "$gen" 2>/dev/null || echo 0)"
+    [ "$switched" -gt 0 ] && items+=("(last system switch $(( (now - switched) / 86400 )) days ago)")
+
+    send "tin: update digest" "default" "arrows_counterclockwise" "$(printf '%s\n' "''${items[@]}")"
+    printf '%s' "$now" > "$STATE_DIR/last-sent"
+  '';
 in
 {
   sops.secrets.ntfy_alert_url = {
@@ -132,6 +208,26 @@ in
     timerConfig = {
       OnBootSec = "3min";
       OnUnitActiveSec = "15min";
+      Persistent = true;
+    };
+  };
+
+  systemd.services.tin-update-check = {
+    description = "Daily digest: pending reboot and nixpkgs pin age (ntfy)";
+    path = with pkgs; [ coreutils gawk curl ];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = updateScript;
+      StateDirectory = "tin-update-check";
+    };
+  };
+
+  systemd.timers.tin-update-check = {
+    description = "Run the tin update digest once a day";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "*-*-* 09:00:00";
+      RandomizedDelaySec = "30min";
       Persistent = true;
     };
   };
