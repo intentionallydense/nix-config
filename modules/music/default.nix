@@ -56,7 +56,18 @@ in
   # by making slskd's output group-writable (files 0664, dirs 0775), so the import
   # pipeline can convert/prune/move freely. NOTE: only affects files slskd creates
   # *after* this is deployed; pre-existing download dirs keep their old perms.
-  systemd.services.slskd.serviceConfig.UMask = "0002";
+  systemd.services.slskd.serviceConfig = {
+    UMask = "0002";
+    # slskd parses data from arbitrary Soulseek peers, so it is the likeliest
+    # service to meet a hostile input. Close what the upstream module leaves
+    # open (systemd-analyze security: 5.1). No MemoryDenyWriteExecute: .NET JITs.
+    CapabilityBoundingSet = "";
+    SystemCallArchitectures = "native";
+    SystemCallFilter = [ "@system-service" "~@privileged" ];
+    RestrictAddressFamilies = [ "AF_INET" "AF_INET6" "AF_UNIX" "AF_NETLINK" ];
+    RestrictRealtime = true;
+    ProcSubset = "pid";
+  };
 
   systemd.tmpfiles.rules = [
     "d ${musicDir} 3775 ${username} media -" # +t: media services can't rename scripts/ or music-shelf/ away
