@@ -23,6 +23,7 @@
     ./modules/swarmwatch
     ./modules/agent-board
     ./modules/with-secret
+    ./modules/grokbot-share
     ./modules/nix-ld
   ];
 

@@ -4,7 +4,8 @@
 // Groups (2026-10-23):
 //   personal (untagged, owned by you): germanium, silly — full access
 //   tag:server: tin, silicon — reach each other and the lab
-//   tag:lab:    grokbot, halo, spark-5bb2 — no inbound access to anything
+//   tag:lab:    grokbot, halo, spark-5bb2 — no inbound access to anything,
+//               except grokbot -> tin:2222 (SFTP-only share, modules/grokbot-share)
 // Nodes shared in from other tailnets can't start connections into this one
 // under Tailscale's sharing model.
 //
@@ -12,6 +13,11 @@
 // (public exposure through Tailscale) for every member device. Nothing used
 // Funnel, so it's gone.
 {
+	"hosts": {
+		"tin":     "100.65.236.26",
+		"grokbot": "100.119.53.29",
+	},
+
 	"tagOwners": {
 		"tag:server": ["autogroup:admin"],
 		"tag:lab":    ["autogroup:admin"],
@@ -22,7 +28,9 @@
 		{"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"]},
 		// tin <-> silicon (deploys, backups), and servers -> lab boxes.
 		{"src": ["tag:server"], "dst": ["tag:server", "tag:lab"], "ip": ["*"]},
-		// tag:lab has no grant, so lab devices can't open connections to anything.
+		// tag:lab has no grant, so lab devices can't open connections to anything,
+		// except this one: grokbot's SFTP-only share on tin.
+		{"src": ["grokbot"], "dst": ["tin"], "ip": ["tcp:2222"]},
 	],
 
 	"ssh": [
@@ -46,5 +54,6 @@
 	"tests": [
 		{"src": "tag:lab", "deny": ["tag:server:22", "tag:server:443", "tag:server:2283", "tag:server:3773"]},
 		{"src": "tag:server", "accept": ["tag:server:22", "tag:lab:22"]},
+		{"src": "100.119.53.29", "accept": ["100.65.236.26:2222"], "deny": ["100.65.236.26:22", "100.65.236.26:443", "100.121.110.19:22"]},
 	],
 }
