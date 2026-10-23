@@ -188,8 +188,9 @@ in
     mode = "0400";
   };
   # healthchecks.io heartbeat ping URL (pinged every run → proves the checker
-  # ran AND tin is up). 0444; kept out of the public repo via sops.
-  sops.secrets.hc_heartbeat_url.mode = "0444";
+  # ran AND tin is up). Root-only: the checker runs as root, and anyone who can
+  # read it can fake "tin is alive". Kept out of the public repo via sops.
+  sops.secrets.hc_heartbeat_url.mode = "0400";
 
   systemd.services.tin-alert-check = {
     description = "Check tin health and push ntfy alerts on problems";

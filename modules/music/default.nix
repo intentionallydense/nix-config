@@ -59,7 +59,7 @@ in
   systemd.services.slskd.serviceConfig.UMask = "0002";
 
   systemd.tmpfiles.rules = [
-    "d ${musicDir} 2775 ${username} media -"
+    "d ${musicDir} 3775 ${username} media -" # +t: media services can't rename scripts/ or music-shelf/ away
   ];
 
   # healthchecks ping URL for the music-auto-import dead-man check (root-read
@@ -147,7 +147,10 @@ in
       RestartSec = 5;
       # Credentials managed by sops-nix (see sops.templates above)
       EnvironmentFile = config.sops.templates."music-shelf-env".path;
-    };
+      # Read-only everywhere; it only calls the navidrome/slskd APIs and reads
+      # import.log. No /home at all.
+      ProtectHome = true;
+    } // import ../hardening.nix;
   };
 
   # --- Auto-import: polls incoming/ every 15 minutes ---

@@ -35,7 +35,7 @@ in
   # Permit library writes while retaining the upstream home-directory sandbox.
   systemd.services.calibre-web.serviceConfig.ReadWritePaths = [ libraryDir ];
   systemd.tmpfiles.rules = [
-    "d ${bookDir} 2775 ${username} media -"
+    "d ${bookDir} 3775 ${username} media -" # +t: see modules/music
   ];
 
   # --- Library bootstrap ---

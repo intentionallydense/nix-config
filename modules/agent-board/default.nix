@@ -20,7 +20,7 @@ in
 {
   environment.systemPackages = [ board ];
 
-  # Must exist before the service starts: ReadWritePaths is set up first.
+  # Must exist before the service starts: BindPaths is set up first.
   systemd.tmpfiles.rules = [ "d ${dataDir} 0700 ${username} users -" ];
 
   systemd.services.agent-board = {
@@ -37,10 +37,10 @@ in
       ExecStart = "${board}/bin/board serve --host 127.0.0.1 --port 8791";
       Restart = "on-failure";
       RestartSec = 10;
-      NoNewPrivileges = true;
-      PrivateTmp = true;
-      ProtectSystem = "strict";
-      ReadWritePaths = [ dataDir ];
-    };
+      # /home is an empty tmpfs apart from the code (read-only) and the db dir.
+      ProtectHome = "tmpfs";
+      BindReadOnlyPaths = [ dir ];
+      BindPaths = [ dataDir ];
+    } // import ../hardening.nix;
   };
 }

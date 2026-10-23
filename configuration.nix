@@ -133,10 +133,10 @@
         "nix-command"
         "flakes"
       ];
-      trusted-users = [
-        "root"
-        username
-      ];
+      # Only root. A trusted user is root-equivalent (arbitrary store paths,
+      # substituters, build settings), and the agents run as ${username}.
+      # Rebuilds go through sudo anyway.
+      trusted-users = [ "root" ];
     };
     # Weekly collection with two weeks of rollback history.
     gc = {
@@ -168,7 +168,13 @@
   services.tailscale = {
     enable = true;
     useRoutingFeatures = "client";
-    extraSetFlags = [ "--ssh" ];
+    extraSetFlags = [
+      "--ssh"
+      # tin isn't an exit node or router (IP forwarding is off). Pinned here
+      # because it was once advertised imperatively and drifted.
+      "--advertise-exit-node=false"
+      "--advertise-routes="
+    ];
   };
   # Services bind all interfaces; the firewall admits only tailnet traffic.
   networking.firewall.trustedInterfaces = [ "tailscale0" ];

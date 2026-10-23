@@ -25,6 +25,10 @@ let
   dir = "/home/${username}/projects/amaps-swarm/swarmwatch";
   upstream = "http://127.0.0.1:8795";
 
+  # Shared with music-shelf and agent-board (same shape: user-run Python web
+  # services that only need the network and their own files).
+  hardening = import ../hardening.nix;
+
   cached = ''
     proxy_cache swarmwatch_cache;
     proxy_cache_valid 200 60s;
@@ -58,7 +62,13 @@ in
       ExecStart = "${pkgs.python3}/bin/python3 swarmwatch.py run";
       Restart = "on-failure";
       RestartSec = 60;
-    };
+      # It serves the public internet, so a bug here shouldn't reach the rest
+      # of ${username}'s account: /home is an empty tmpfs except the project
+      # (read-only) and the three directories it writes.
+      ProtectHome = "tmpfs";
+      BindReadOnlyPaths = [ "/home/${username}/projects/amaps-swarm" ];
+      BindPaths = map (d: "${dir}/${d}") [ "data" "replay" "carriers" ];
+    } // hardening;
   };
 
   services.nginx.appendHttpConfig = ''
