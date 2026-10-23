@@ -2,8 +2,10 @@
 #
 # grokbot logs in as the `grokbot` user on port 2222 with its own key and sees
 # only /srv/grokbot (chroot), starting in share/: no shell, no forwarding, no
-# other files. Port 2222 because Tailscale SSH owns port 22 on the tailnet
-# address; it stays closed publicly (not in allowedTCPPorts, Hetzner firewall).
+# other files. Port 2222 keeps grokbot apart from the admin logins on port 22
+# (the Match blocks below pin each to its own port; Tailscale SSH used to own
+# 22, and is now off). It stays closed publicly (not in allowedTCPPorts,
+# Hetzner firewall).
 # The tailnet policy (docs/tailscale-policy.hujson) lets grokbot reach tin on
 # tcp:2222 only.
 #

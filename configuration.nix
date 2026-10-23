@@ -41,6 +41,8 @@
     shell = pkgs.fish;
     openssh.authorizedKeys.keys = [
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcyLHliraFUz41modhQ3h60SH+6xZio0x7aJvqas94M fluoride@carbon"
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEYGcVBpRE3t9VVEq8Mbq7wtf7YkbG4PaTYGzLSayPdk sylvia@germanium"
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE6c6oaNTcXTejsYTdxBegVyHUwfFz9XLOAYFMh3gfgO termius@silly"
     ];
   };
   users.users.root.openssh.authorizedKeys.keys = [
@@ -68,6 +70,10 @@
     "L+ /home/${username}/music_library - - - - /srv/media/music"
     # ChatGPT mobile's SSH OS probe uses only /usr/bin:/bin in PATH.
     "L /usr/bin/uname - - - - ${pkgs.coreutils}/bin/uname"
+    # Rootless Docker's data-root (~/.config/docker/daemon.json). Containers see
+    # the data-root in /proc/self/mountinfo (the /etc/hosts, /etc/hostname and
+    # /etc/resolv.conf binds), so keep it at the stock path, not under /home.
+    "d /var/lib/docker 0710 ${username} users -"
   ];
 
   programs.fish.enable = true;
@@ -170,7 +176,10 @@
     enable = true;
     useRoutingFeatures = "client";
     extraSetFlags = [
-      "--ssh"
+      # No Tailscale SSH: it trusts every process on a permitted machine, so
+      # sshd's keys decide who gets in (over the tailnet; the public NIC stays
+      # closed). Off since 2026-10-23.
+      "--ssh=false"
       # tin isn't an exit node or router (IP forwarding is off). Pinned here
       # because it was once advertised imperatively and drifted.
       "--advertise-exit-node=false"

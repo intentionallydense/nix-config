@@ -41,13 +41,8 @@
 			"dst":    ["autogroup:self"],
 			"users":  ["autogroup:nonroot", "root"],
 		},
-		// Tailscale SSH into the servers, from your own devices only.
-		{
-			"action": "accept",
-			"src":    ["autogroup:member"],
-			"dst":    ["tag:server"],
-			"users":  ["iodide", "root"],
-		},
+		// No rule for tag:server: tin and silicon both run with --ssh=false
+		// (since 2026-10-23), so plain sshd and its keys handle logins there.
 	],
 
 	// The console refuses to save a policy that breaks these.
