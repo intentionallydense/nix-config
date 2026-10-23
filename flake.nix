@@ -9,11 +9,6 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
-    # calibre 9.16.0 (nixpkgs from 2026-10-20) is absent from cache.nixos.org
-    # and drags a from-source open_jtalk build; modules/books overlays calibre
-    # back to this rev's cached 9.15.0. Drop input + overlay once 9.16.x is cached.
-    nixpkgs-calibre.url = "github:NixOS/nixpkgs/f20cd90e28fe0403873f473b29e42662cd86e8c4";
-
     sops-nix = {
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";

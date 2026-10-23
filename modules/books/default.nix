@@ -1,7 +1,6 @@
 # Calibre-Web on port 8084; USB device sync belongs on the laptop.
 {
   pkgs,
-  inputs,
   username,
   bookLibraryDir,
   ...
@@ -14,12 +13,12 @@ let
   libraryDir = "${bookDir}/library";
 in
 {
-  # calibre 9.16.0 (nixpkgs 2026-10-20) isn't in cache.nixos.org and builds
-  # open_jtalk from source; keep the previous pin's cached 9.15.0 instead
-  # (same binary the system runs today). Drop this overlay and the
-  # nixpkgs-calibre flake input once 9.16.x lands in the cache.
+  # calibre's default build pulls in piper-tts → pyopenjtalk, which isn't in
+  # cache.nixos.org and failed to build here (2026-10-24). The speechSupport = false variant is
+  # cached and keeps calibre on the current nixpkgs libraries (it parses
+  # untrusted ebooks). Calibre-Web doesn't use text-to-speech.
   nixpkgs.overlays = [
-    (_: _: { calibre = inputs.nixpkgs-calibre.legacyPackages.x86_64-linux.calibre; })
+    (_: prev: { calibre = prev.calibre.override { speechSupport = false; }; })
   ];
 
   # --- Calibre-Web: book library web UI ---
