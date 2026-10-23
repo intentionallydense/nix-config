@@ -25,6 +25,7 @@
     ./modules/with-secret
     ./modules/grokbot-share
     ./modules/inventory
+    ./modules/tailscale-sandbox
     ./modules/nix-ld
   ];
 
@@ -180,6 +181,7 @@
       # No Tailscale SSH: it trusts every process on a permitted machine, so
       # sshd's keys decide who gets in (over the tailnet; the public NIC stays
       # closed). Off since 2026-10-23.
+      # (modules/tailscale-sandbox depends on this staying off.)
       "--ssh=false"
       # tin isn't an exit node or router (IP forwarding is off). Pinned here
       # because it was once advertised imperatively and drifted.
