@@ -1,6 +1,7 @@
 # Calibre-Web on port 8084; USB device sync belongs on the laptop.
 {
   pkgs,
+  inputs,
   username,
   bookLibraryDir,
   ...
@@ -13,6 +14,14 @@ let
   libraryDir = "${bookDir}/library";
 in
 {
+  # calibre 9.16.0 (nixpkgs 2026-10-20) isn't in cache.nixos.org and builds
+  # open_jtalk from source; keep the previous pin's cached 9.15.0 instead
+  # (same binary the system runs today). Drop this overlay and the
+  # nixpkgs-calibre flake input once 9.16.x lands in the cache.
+  nixpkgs.overlays = [
+    (_: _: { calibre = inputs.nixpkgs-calibre.legacyPackages.x86_64-linux.calibre; })
+  ];
+
   # --- Calibre-Web: book library web UI ---
   # First-run admin: admin / admin123 — log in and change ASAP.
   # Listens on 0.0.0.0 but firewall trusts tailscale0 only, so it's tailnet-only.
