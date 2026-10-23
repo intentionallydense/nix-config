@@ -24,6 +24,7 @@
     ./modules/agent-board
     ./modules/with-secret
     ./modules/grokbot-share
+    ./modules/inventory
     ./modules/nix-ld
   ];
 
