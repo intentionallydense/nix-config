@@ -4,12 +4,22 @@
 {
   pkgs,
   lib,
+  config,
   username,
   hostname,
   adminKeys,
+  deployKeys,
   ...
 }:
 {
+  # An empty list would lock root out of SSH on the next deploy.
+  assertions = [
+    {
+      assertion = deployKeys != [ ];
+      message = "flake.nix deployKeys is empty: add ~/.ssh/silicon-deploy.pub before deploying silicon.";
+    }
+  ];
+
   imports = [
     ./hardware-configuration.nix
     ./disko.nix
@@ -27,13 +37,23 @@
     ];
     shell = pkgs.fish;
     openssh.authorizedKeys.keys = adminKeys;
+    # Console login for whoever is at the keyboard (SSH stays key-only).
+    hashedPasswordFile = config.sops.secrets.iodide_password_hash.path;
   };
-  # nixos-anywhere installs and `nixos-rebuild --target-host root@silicon`
-  # deploys from tin, so root takes the same keys.
-  users.users.root.openssh.authorizedKeys.keys = adminKeys;
-  # Key-only SSH, so passwordless sudo costs nothing and keeps remote
-  # deploys non-interactive.
-  security.sudo.wheelNeedsPassword = false;
+  # silicon decrypts only secrets/silicon.yaml, with its own host key.
+  sops = {
+    defaultSopsFile = ../../secrets/silicon.yaml;
+    age.sshKeyPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
+    secrets.iodide_password_hash.neededForUsers = true;
+  };
+  # Root takes only the passphrase-protected deploy key (~/.ssh/silicon-deploy
+  # on tin): `nixos-rebuild --target-host root@silicon` still works, but needs
+  # the user present to unlock it. tin runs agents and internet-facing
+  # services, and silicon holds its backups, so tin's everyday key must not be
+  # root here. The installer (./installer.nix) keeps adminKeys for reinstalls.
+  users.users.root.openssh.authorizedKeys.keys = deployKeys;
+  # sudo asks for iodide's password (iodide_password_hash), so the everyday
+  # key on tin gets a normal user, not root.
 
   programs.fish.enable = true;
   programs.git.enable = true;
@@ -96,7 +116,9 @@
   services.tailscale = {
     enable = true;
     useRoutingFeatures = "client";
-    extraSetFlags = [ "--ssh" ];
+    # No Tailscale SSH: it trusts every process on a permitted machine, so
+    # sshd's keys decide who gets in, over the tailnet and the LAN alike.
+    extraSetFlags = [ "--ssh=false" ];
   };
   networking.firewall.trustedInterfaces = [ "tailscale0" ];
 
@@ -106,7 +128,19 @@
     AllowSuspend = "no";
     AllowHibernation = "no";
   };
-  boot.kernelParams = [ "panic=30" ];
+  boot.kernelParams = [
+    "panic=30"
+    # First-gen Ryzen (this is a 1700) is known to hard-lock at idle in deep
+    # C-states. silicon froze twice on 2026-10-20/21 with nothing in the
+    # journal; capping at C1 is the usual workaround, at a few watts' cost.
+    "processor.max_cstate=1"
+  ];
+  # A hard lockup isn't a panic, so panic=30 never fires. The board's SP5100
+  # TCO hardware watchdog reboots the box if systemd stops petting it.
+  systemd.settings.Manager = {
+    RuntimeWatchdogSec = "30s";
+    RebootWatchdogSec = "5min";
+  };
 
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;

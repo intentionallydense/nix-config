@@ -39,15 +39,20 @@
         bookLibraryDir = "/srv/media/books";
       };
 
-      # SSH keys allowed into silicon (and its installer) as iodide and root.
+      # SSH keys allowed into silicon as iodide (and as root on its installer).
       adminKeys = [
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHlvJTtgHyQ3sFfB7Jux1K3kL/xb+4CdDGWdT8cHpjd3 iodide@tin"
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcyLHliraFUz41modhQ3h60SH+6xZio0x7aJvqas94M fluoride@carbon"
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEYGcVBpRE3t9VVEq8Mbq7wtf7YkbG4PaTYGzLSayPdk sylvia@germanium"
+      ];
+      # Root on silicon: passphrase-protected key on tin, used only for deploys.
+      deployKeys = [
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFBDVJOCMMQWbAibuqJEx/UWTlCUeNLUtDjCUza9ShrG silicon-deploy@tin"
       ];
       siliconSettings = {
         username = "iodide";
         hostname = "silicon";
-        inherit adminKeys;
+        inherit adminKeys deployKeys;
       };
     in
     {
@@ -68,6 +73,7 @@
       nixosConfigurations.silicon = nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
         modules = [
+          sops-nix.nixosModules.sops
           inputs.disko.nixosModules.disko
           ./hosts/silicon/configuration.nix
         ];

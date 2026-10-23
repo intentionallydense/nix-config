@@ -4,8 +4,9 @@
 # The only drive (2026-10-20) is the stock 1 TB Seagate Barracuda HDD. Its
 # SMART log shows ~2,800 read errors on one sector and a failed short
 # self-test at 4,605 power-on hours (it's at ~5,190 now), with no pending or
-# reallocated sectors since. That's provisional at best: plan an SSD for the
-# system and treat this disk as untrusted for backups.
+# reallocated sectors since, and an extended self-test passed cleanly at
+# 5,190 h. Fine for a secondary backup copy; still plan an SSD for the system
+# (see README.md).
 {
   disko.devices.disk.main = {
     type = "disk";

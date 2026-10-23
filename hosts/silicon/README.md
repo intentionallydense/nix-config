@@ -14,15 +14,17 @@ Wi-Fi (on Wi-Fi for now) + RTL8111 gigabit Ethernet (no cable yet).
 **Only disk: the stock 1 TB Seagate ST1000DM003 spinning HDD.** SMART:
 ~2,800 uncorrectable read errors on a single sector, plus a failed short
 self-test, all at 4,605 power-on hours. At install (~5,190 h) there were 0
-pending and 0 reallocated sectors, so it seems to have recovered, but it's
-untrusted. B2 stays the backup of record until this is fixed.
+pending and 0 reallocated sectors, and an **extended (full-surface) SMART
+self-test passed without error at 5,190 h** with the error counter unchanged.
+So the old errors look like a one-off that has since been rewritten. OK for a
+*secondary* backup copy under SMART monitoring; B2 stays the backup of record.
 
 ## To do (next visit)
 
 - [ ] **Add an SSD for the system** (a 500 GB–1 TB SATA SSD, ~£30–40, is
       fine), then reinstall onto it (repin `disko.nix`, rerun nixos-anywhere).
-- [ ] **New HDD for backup storage** before silicon holds a backup copy;
-      retire or demote the Seagate.
+- [ ] **New HDD for backup storage** eventually; the Seagate (extended
+      test passed 2026-10-20) is fine as a secondary copy in the meantime.
 - [ ] Ethernet if at all possible (powerline adapter or a long cable);
       Wi-Fi is OK for nightly backups but slower and flakier.
 - [ ] BIOS: confirm "after power loss → on" took.
@@ -68,4 +70,16 @@ untrusted. B2 stays the backup of record until this is fixed.
 
 ## Deploy
 
-From tin: `nixos-rebuild switch --flake .#silicon --target-host root@silicon`.
+From tin. Root on silicon takes only the passphrase-protected deploy key
+(`~/.ssh/silicon-deploy`), so unlock it for the deploy and drop it afterwards:
+
+```
+eval (ssh-agent -c)                       # fish; a fresh agent just for this
+ssh-add -t 15m ~/.ssh/silicon-deploy      # asks for the passphrase
+nixos-rebuild switch --flake .#silicon --target-host root@silicon
+ssh-agent -k
+```
+
+Everyday access is `ssh iodide@silicon` with tin's normal key; `sudo` there
+asks for iodide's password. Tailscale SSH is off on silicon, so sshd's keys
+decide access over the tailnet and the LAN alike.
