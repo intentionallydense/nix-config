@@ -24,6 +24,9 @@ let
     "OPENAI_API_KEY"
     "GEMINI_API_KEY"
     "ZAI_API_KEY"
+    # GLM Coding Plan key for the T3 "Z.ai (GLM)" Claude Code instance, kept
+    # apart from ZAI_API_KEY (a Standard pay-as-you-go key).
+    "ZAI_CODING_PLAN_KEY"
     "TINKER_API_KEY"
     "openrouter_api_key"
     "huggingface_token"
