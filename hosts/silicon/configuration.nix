@@ -46,8 +46,8 @@
     age.sshKeyPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
     secrets.iodide_password_hash.neededForUsers = true;
   };
-  # Root takes only the passphrase-protected deploy key (~/.ssh/silicon-deploy
-  # on tin): `nixos-rebuild --target-host root@silicon` still works, but needs
+  # Root takes only the passphrase-protected deploy key (sylvia's
+  # ~/.ssh/silicon-deploy on tin): `nixos-rebuild --target-host root@silicon` works, but needs
   # the user present to unlock it. tin runs agents and internet-facing
   # services, and silicon holds its backups, so tin's everyday key must not be
   # root here. The installer (./installer.nix) keeps adminKeys for reinstalls.

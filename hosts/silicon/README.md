@@ -70,15 +70,27 @@ So the old errors look like a one-off that has since been rewritten. OK for a
 
 ## Deploy
 
-From tin. Root on silicon takes only the passphrase-protected deploy key
-(`~/.ssh/silicon-deploy`), so unlock it for the deploy and drop it afterwards:
+From tin, as `sylvia` (ssh in from the laptop), never from an iodide
+session: root on silicon takes only the passphrase-protected deploy key in
+sylvia's `~/.ssh/silicon-deploy`, and typing its passphrase where agents run
+would hand it to them. sylvia can't read iodide's home, so it deploys from
+its own clone, refreshed from a git bundle of iodide's committed `main`
+(commit first; only committed work comes across):
 
 ```
+sudo -u iodide git -C /home/iodide/nix-config bundle create - main > ~/nix-config.bundle
+git clone -b main ~/nix-config.bundle ~/nix-config      # first time
+git -C ~/nix-config pull ~/nix-config.bundle main       # afterwards
+git -C ~/nix-config log -p                              # review what came in
+
+cd ~/nix-config
 eval (ssh-agent -c)                       # fish; a fresh agent just for this
 ssh-add -t 15m ~/.ssh/silicon-deploy      # asks for the passphrase
 nixos-rebuild switch --flake .#silicon --target-host root@silicon
 ssh-agent -k
 ```
+
+The bundle is plain data, so sylvia's git never runs iodide's repo config.
 
 Everyday access is `ssh iodide@silicon` with tin's normal key; `sudo` there
 asks for iodide's password. Tailscale SSH is off on silicon, so sshd's keys
