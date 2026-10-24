@@ -1,4 +1,4 @@
-# Real HTTPS names for the tailnet services: photos./music./shelf./board.
+# Real HTTPS names for the tailnet services: photos./music./shelf./board./redteam.
 # intentiondense.net. Public DNS points these names at tin's TAILNET addresses
 # (100.65.236.26 / fd7a:115c:a1e0::635:ec1b), so they only resolve to something
 # reachable from inside the tailnet — nothing new is exposed.
@@ -47,6 +47,11 @@ let
     };
     board = {
       port = 8791; # agent-board (modules/agent-board)
+    };
+    # Exercise-scoped (board #394): red-team VM observer. Needs one DNS
+    # record like the others: redteam A/AAAA -> tin's tailnet addresses.
+    redteam = {
+      port = 8797; # redteam-monitor (modules/redteam-monitor)
     };
   };
 
