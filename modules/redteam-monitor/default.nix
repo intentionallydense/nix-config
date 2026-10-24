@@ -5,7 +5,15 @@
 #   redteam-monitor        DynamicUser, no key, no shells — parses attacker-
 #                          influenced artifacts (pcap headers, console,
 #                          transcript spool) and serves 127.0.0.1:8797.
-#                          Pause/resume via the qemu HMP socket only.
+#                          Pause/resume via the qemu HMP socket only. run/state
+#                          is bound RW because unix-socket connect() needs write
+#                          on the inode — the app itself opens everything
+#                          read-mode; a directory bind is a live view, so a
+#                          socket created later (VM booted after a rebuild)
+#                          just works, no rebind machinery. (The first version
+#                          had a PathExists rebind unit: with the VM running it
+#                          restart-looped into start-limit-hit and aborted the
+#                          switch — 2026-10-24.)
 #   redteam-monitor-pull   User=iodide — pure transport: ssh-tails the guest
 #                          transcript/adapter logs into the spool via the
 #                          committed run/guest-run.sh (holds the guest key).
@@ -41,33 +49,13 @@ in
       Restart = "on-failure";
       RestartSec = 10;
       ProtectHome = "tmpfs";
-      BindReadOnlyPaths = [
-        monitorDir
-        state
-      ];
-      # Connecting to a unix socket needs write permission on the inode, which
-      # a read-only bind denies — bind the HMP socket alone read-write. The
-      # "-" prefix keeps the unit green while the VM is down (no socket).
-      BindPaths = [ "-${state}/monitor.sock" ];
+      BindReadOnlyPaths = [ monitorDir ];
+      # RW bind of run/state: directory binds are live views, so the HMP
+      # socket is reachable whenever qemu creates it (see header). The app
+      # never writes under here.
+      BindPaths = [ state ];
     }
     // import ../hardening.nix;
-  };
-
-  # If the VM boots after a rebuild, the socket bind above didn't exist at
-  # service start — restart once when the socket shows up.
-  systemd.paths.redteam-monitor-rebind = {
-    wantedBy = [ "multi-user.target" ];
-    pathConfig = {
-      PathExists = "${state}/monitor.sock";
-      Unit = "redteam-monitor-rebind.service";
-    };
-  };
-  systemd.services.redteam-monitor-rebind = {
-    description = "rebind redteam-monitor to the qemu monitor socket";
-    serviceConfig = {
-      Type = "oneshot";
-      ExecStart = "${pkgs.systemd}/bin/systemctl restart redteam-monitor.service";
-    };
   };
 
   systemd.services.redteam-monitor-pull = {
