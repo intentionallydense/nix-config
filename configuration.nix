@@ -27,6 +27,8 @@
     ./modules/inventory
     ./modules/tailscale-sandbox
     ./modules/nix-ld
+    ./modules/uv-cooldown
+    ./modules/admin-account
   ];
 
   networking.hostName = hostname;
@@ -39,18 +41,18 @@
     # Libraries live in /srv/media (see flake.nix tinSettings), so no service
     # ever needs to traverse $HOME — no ACL hack, plain private home.
     homeMode = "0700";
-    extraGroups = [ "wheel" "media" ]; # media group defined below (was: modules/server/media)
+    # No wheel: agents run as this user. sudo is modules/admin-account's job.
+    extraGroups = [ "media" ]; # media group defined below (was: modules/server/media)
     shell = pkgs.fish;
     openssh.authorizedKeys.keys = [
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcyLHliraFUz41modhQ3h60SH+6xZio0x7aJvqas94M fluoride@carbon"
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEYGcVBpRE3t9VVEq8Mbq7wtf7YkbG4PaTYGzLSayPdk sylvia@germanium"
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE6c6oaNTcXTejsYTdxBegVyHUwfFz9XLOAYFMh3gfgO termius@silly"
     ];
   };
-  users.users.root.openssh.authorizedKeys.keys = [
-    # carbon's key, for the nixos-anywhere install + first-boot recovery.
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcyLHliraFUz41modhQ3h60SH+6xZio0x7aJvqas94M fluoride@carbon"
-  ];
+  # No SSH keys for root (carbon's install/recovery key went with carbon,
+  # 2026-10-24). Root is reached through modules/admin-account; break-glass is
+  # the Hetzner web console.
+  users.users.root.openssh.authorizedKeys.keys = [ ];
 
   # ===========================================================================
   # Immich: photos and machine-learning search, accessed over Tailscale.

@@ -7,8 +7,9 @@
 # secrets file in the store. sudo decides which keys need a password:
 #   - agentKeys below: NOPASSWD, so agents can still use them (the Claude Code
 #     hook in ~/.claude/hooks/secret-guard.py still asks per use);
-#   - every other key (backups, DNS, VPN, service creds): the user's own sudo
-#     password, so an agent or a compromised user process can't reach them.
+#   - every other key (backups, DNS, VPN, service creds): only from the admin
+#     account (modules/admin-account) with its sudo password; ${username} has no
+#     wheel, so an agent or a compromised user process can't reach them.
 # The value never goes to stdout or argv. New or changed secrets need a
 # rebuild before with-secret sees them (it reads the deployed copy).
 #
@@ -69,7 +70,7 @@ let
         if [[ -t 0 ]] && val=$(/run/wrappers/bin/sudo ${helperBin} "$name"); then
           :
         else
-          echo "with-secret: could not get $name (missing key, or it needs the user's sudo password)" >&2
+          echo "with-secret: could not get $name (missing key, or it needs the admin account's sudo password)" >&2
           exit 1
         fi
       fi
