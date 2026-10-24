@@ -22,7 +22,6 @@
     ./modules/tailnet-https
     ./modules/swarmwatch
     ./modules/agent-board
-    ./modules/redteam-monitor
     ./modules/with-secret
     ./modules/grokbot-share
     ./modules/inventory
