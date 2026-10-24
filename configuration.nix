@@ -29,6 +29,7 @@
     ./modules/nix-ld
     ./modules/uv-cooldown
     ./modules/admin-account
+    ./modules/docker-rootless
   ];
 
   networking.hostName = hostname;

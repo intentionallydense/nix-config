@@ -44,7 +44,7 @@ let
     { pname = "redis"; exposure = "local"; role = "Immich cache"; }
     { pname = "lego"; exposure = "outbound"; role = "ACME certificates"; }
     { pname = "restic"; exposure = "outbound"; role = "backups to B2"; }
-    { pname = "docker"; exposure = "local"; role = "rootless Docker (user profile)"; }
+    { pname = "docker"; exposure = "local"; role = "rootless Docker (user service)"; }
     { pname = "nodejs"; exposure = "local"; role = "runtime for agent tools"; }
     { pname = "python3"; exposure = "local"; role = "runtime for local services"; }
     { pname = "ffmpeg"; exposure = "local"; role = "media transcoding (parses untrusted files)"; }
