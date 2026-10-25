@@ -22,6 +22,7 @@
     ./modules/tailnet-https
     ./modules/swarmwatch
     ./modules/agent-board
+    ./modules/forecasts
     ./modules/with-secret
     ./modules/grokbot-share
     ./modules/inventory

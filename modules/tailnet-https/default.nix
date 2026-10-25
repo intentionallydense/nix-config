@@ -1,4 +1,4 @@
-# Real HTTPS names for the tailnet services: photos./music./shelf./board.
+# Real HTTPS names for the tailnet services: photos./music./shelf./board./forecasts.
 # intentiondense.net. Public DNS points these names at tin's TAILNET addresses
 # (100.65.236.26 / fd7a:115c:a1e0::635:ec1b), so they only resolve to something
 # reachable from inside the tailnet — nothing new is exposed.
@@ -47,6 +47,9 @@ let
     };
     board = {
       port = 8791; # agent-board (modules/agent-board)
+    };
+    forecasts = {
+      port = 8799; # forecasts (modules/forecasts)
     };
   };
 
