@@ -43,6 +43,10 @@ in
       # FULL scan (admin UI → Full Scan), keeping quick 5-min scans harmless:
       # a transiently unreadable library can't wipe play counts/ratings.
       Scanner.PurgeMissing = "full";
+      # No plugins here. Since nixpkgs 2026-10-24 the wrapped package has no
+      # share/plugins without any, and with plugins on (the module default)
+      # Navidrome dies trying to mkdir the read-only Plugins.Folder there.
+      Plugins.Enabled = false;
     };
   };
   # Navidrome and slskd need to read/write the music library
