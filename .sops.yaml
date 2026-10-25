@@ -15,27 +15,32 @@
 #   4. Create a secret file:
 #      sops secrets/secrets.yaml
 keys:
-  - &fluoride_carbon age17chsklmd20tfpmc9enx3hws4eed0tkcjy4fq5mcq8w9ggd8kh9lsz254m9
-  - &bromide_germanium age15zk95vyfa7wrgqvx6egxc88a66f7tk5m86u864k9le9wgrhxu9ds825x6u
   # tin's HOST ssh key (root-only decrypt; what sops-nix uses at activation)
   - &tin_host age1um7zmrhwyfukppwvj079ur2nqjxlmcm94slzjs2jaa5jc3na2pgskqh3vs
-  # (iodide's user age key was dropped as a recipient 2026-10-25: a compromised
-  #  iodide account must not be able to decrypt the store. Agents reach the
-  #  billing-tier keys via `with-secret` → host key; secret edits go through
-  #  `secrets-edit` → host key. Nothing on tin decrypts as the user any more.)
   # silicon's HOST ssh key. Only gets secrets/silicon.yaml, never tin's file.
   - &silicon_host age1t049rz4vcvcpd2a2jr9q7kq3z7754zs7mfquhccxfuzhqz90jpdqwxm6r2
+  # Offline break-glass recovery key (iodide's, generated off-box 2026-10-25;
+  # private key is passphrase-protected and lives only in a password manager,
+  # never on any host). This is the off-box recipient the restic recovery story
+  # needs so a dead tin doesn't orphan the backup password — see
+  # modules/restic-backup. RESTORE-TEST BEFORE TRUST.
+  - &offline_recovery age1g9hahgaghg7h897892vcffayasvulujq7fr4epxfdc5pcaeqxayq6er52h
+  # Retired 2026-10-25 (private key material confirmed gone, not just machines
+  # repurposed): &fluoride_carbon (carbon, wiped) and &bromide_germanium
+  # (germanium, de-nixed 2026-07-04). Removed as recipients and re-keyed out of
+  # both stores. iodide's own user age key was also dropped as a recipient the
+  # same day (H1): nothing on tin decrypts as the user — with-secret-root and
+  # secrets-edit use tin's host key, agents reach billing-tier keys via
+  # with-secret's NOPASSWD sudo → host key.
 creation_rules:
   # First match wins, so silicon's rule must precede the catch-all.
   - path_regex: secrets/silicon\.yaml$
     key_groups:
       - age:
-          - *fluoride_carbon
-          - *bromide_germanium
           - *silicon_host
+          - *offline_recovery
   - path_regex: secrets/.*\.yaml$
     key_groups:
       - age:
-          - *fluoride_carbon
-          - *bromide_germanium
           - *tin_host
+          - *offline_recovery

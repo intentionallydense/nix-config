@@ -23,8 +23,11 @@
 # Secrets (sops): b2_key_id + b2_application_key (composed into an env file),
 # restic_repository ("b2:<bucket>:" — kept out of the public repo), and
 # restic_password. Recovery story: encrypted secrets.yaml lives in the public
-# git repo and germanium's age key (bromide_germanium) is a recipient, so a
-# dead tin does not orphan the repository password. RESTORE-TEST BEFORE TRUST.
+# git repo and an offline break-glass age key (offline_recovery in .sops.yaml;
+# private key passphrase-protected, held off all hosts in a password manager)
+# is a recipient, so a dead tin does not orphan the repository password. The
+# old recovery recipient (germanium's bromide_germanium) was retired 2026-10-25
+# when that key material was confirmed gone. RESTORE-TEST BEFORE TRUST.
 # Used by: tin.
 { pkgs, config, ... }:
 let
