@@ -114,8 +114,9 @@
     # git comes via programs.git below (with identity config)
     gh # GitHub CLI — SSH key covers push/pull; gh adds PR/issue/API access
     #    (needs one-time `gh auth login` — token is per-user state, not in repo)
-    # Secrets editing on-box: iodide has a user age key (see .sops.yaml,
-    # ~/.config/sops/age/keys.txt) so plain `sops secrets/secrets.yaml` works.
+    # Secrets editing on-box: `secrets-edit` decrypts/edits via tin's host key
+    # as root (iodide is no longer a sops recipient — see .sops.yaml, 2026-10-25).
+    # `sops`/`age` are kept for that root path and the host-key fallback.
     sops
     age
     ssh-to-age # host-key fallback: .sops.yaml comment, step "tin root"
