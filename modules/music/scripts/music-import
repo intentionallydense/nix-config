@@ -5,7 +5,7 @@
 # Ambiguous album merges and whole-library reconciliation are manual tasks.
 # Env: SLSKD_API_KEY/SLSKD_URL for the readiness gate,
 #   NAVIDROME_USER/PASS optional for auto-star.
-# Used by: aotd-download, auto-import timer, manual use.
+# Used by: auto-import timer, manual use.
 
 set -euo pipefail
 
