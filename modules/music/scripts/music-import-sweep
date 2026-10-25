@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""music-import-sweep — post-beet-import FLAC→MP3 conversion sweep.
+
+Walks library/ for non-MP3 audio files that slipped past music-import's
+Step-1 convert pass (race: file transfers can complete *between* Step 1
+and `beet import`, so late FLACs land in library/ untouched). Converts
+each to 320kbps MP3, deletes the original, updates the matching beets
+DB row to point at the new .mp3 path.
+
+Called by: music-import after `beet import`.
+Pass --since UNIX_SECONDS to limit work to newly imported tracks.
+Without --since, performs an explicit whole-library maintenance sweep.
+Existing destinations are preserved and reported as errors, never deleted.
+"""
+import argparse
+import os
+import tempfile
+import sqlite3
+import subprocess
+import sys
+
+LIBRARY = os.path.expanduser("~/music_library/library")
+DB = os.path.expanduser("~/music_library/beets.db")
+
+
+def db_path_variants(abs_path):
+    """Byte forms under which a file may appear in the items.path BLOB column.
+
+    This beets DB stores paths RELATIVE to the library dir (all 4.6k rows as of
+    2026-07): matching with absolute paths silently hits zero rows — which
+    orphaned every sweep-converted file's DB entry until `beet update` reaped
+    it. Try relative first, absolute as a defensive fallback.
+    """
+    rel = os.path.relpath(abs_path, LIBRARY)
+    return [os.fsencode(rel), os.fsencode(abs_path)]
+
+
+def db_update_path(cursor, src, dst=None):
+    """Point the DB row for `src` at `dst` (or delete it if dst is None).
+
+    Returns True if a row was touched; callers WARN on False so a path-matching
+    regression can never again fail silently.
+    """
+    for src_b in db_path_variants(src):
+        if dst is None:
+            cursor.execute("DELETE FROM items WHERE path = ?", (src_b,))
+        else:
+            # store dst in the same (relative) convention that matched for src
+            dst_b = os.fsencode(os.path.relpath(dst, LIBRARY)) if not src_b.startswith(b"/") \
+                else os.fsencode(dst)
+            cursor.execute(
+                "UPDATE items SET path = ?, format = 'MP3', bitrate = 320000 "
+                "WHERE path = ?",
+                (dst_b, src_b),
+            )
+        if cursor.rowcount > 0:
+            return True
+    return False
+
+# Audio extensions to sweep. Mirrors music-import Step 1.
+NON_MP3_EXTS = {"flac", "ogg", "opus", "m4a", "mp4", "aac", "wma", "wav", "aiff", "alac", "ape", "wv"}
+
+
+def find_targets(since=None):
+    if since is not None:
+        with sqlite3.connect(f"file:{DB}?mode=ro", uri=True) as con:
+            rows = con.execute("SELECT path FROM items WHERE added >= ?", (since,)).fetchall()
+        for (raw,) in rows:
+            path = os.fsdecode(raw)
+            path = path if os.path.isabs(path) else os.path.join(LIBRARY, path)
+            if os.path.splitext(path)[1].lstrip(".").lower() in NON_MP3_EXTS:
+                yield path
+        return
+    for root, _dirs, files in os.walk(LIBRARY):
+        for fn in files:
+            ext = fn.rsplit(".", 1)[-1].lower() if "." in fn else ""
+            if ext in NON_MP3_EXTS:
+                yield os.path.join(root, fn)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Convert non-MP3 library tracks without overwriting files")
+    parser.add_argument("--since", type=float, help="Only inspect tracks added since Unix timestamp")
+    args = parser.parse_args()
+    conn = sqlite3.connect(DB)
+    c = conn.cursor()
+    swept = failed = 0
+    converted_paths = []
+
+    for src in find_targets(args.since):
+        dst = os.path.splitext(src)[0] + ".mp3"
+        if os.path.lexists(dst):
+            print(f"  ERROR: destination exists, preserving both files: {dst}", file=sys.stderr)
+            failed += 1
+            continue
+        if not any(c.execute("SELECT 1 FROM items WHERE path = ?", (v,)).fetchone()
+                   for v in db_path_variants(src)):
+            print(f"  ERROR: source is not tracked by beets, leaving it untouched: {src}", file=sys.stderr)
+            failed += 1
+            continue
+
+        tmp = None
+        published = False
+        committed = False
+        try:
+            fd, tmp = tempfile.mkstemp(prefix=".music-convert-", suffix=".mp3", dir=os.path.dirname(src))
+            os.close(fd)
+            r = subprocess.run(
+                ["ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-i", src,
+                 "-ab", "320k", "-map_metadata", "0", "-id3v2_version", "3", "-y", tmp],
+                capture_output=True,
+            )
+            if r.returncode != 0:
+                raise RuntimeError("ffmpeg conversion failed")
+            check = subprocess.run(["ffprobe", "-v", "error", tmp], capture_output=True)
+            if check.returncode != 0:
+                raise RuntimeError("converted output failed validation")
+            os.chmod(tmp, os.stat(src).st_mode & 0o777)
+            # Atomic no-overwrite publication, including a concurrent destination.
+            os.link(tmp, dst)
+            published = True
+            if not db_update_path(c, src, dst):
+                raise RuntimeError("beets source row disappeared")
+            conn.commit()
+            committed = True
+            # Only remove the source after both output and DB update succeeded.
+            os.unlink(src)
+            converted_paths.append(dst)
+            swept += 1
+        except (OSError, RuntimeError, sqlite3.Error) as exc:
+            conn.rollback()
+            if published and not committed:
+                os.unlink(dst)
+            print(f"  ERROR: {src}: {exc}", file=sys.stderr)
+            failed += 1
+        finally:
+            if tmp is not None and os.path.exists(tmp):
+                os.unlink(tmp)
+
+    conn.close()
+    print(f"sweep: converted={swept} failed={failed}")
+    for path in converted_paths:
+        # Keep canonical beets tags after converting Vorbis comments to ID3.
+        if subprocess.run(["beet", "scrub", f"path:{path}"], check=False).returncode:
+            print(f"  ERROR: tag scrub failed: {path}", file=sys.stderr)
+            failed += 1
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

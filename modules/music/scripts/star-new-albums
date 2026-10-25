@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+# star-new-albums — star recently-added beets albums in Navidrome.
+# Called by music-import after `beet import` completes (or manually for backfills).
+# Queries beets.db for albums added since a timestamp, resolves each to a
+# Navidrome album ID via Subsonic search3, and stars it.
+# Used by: music-import (automatic), backfills (manual).
+# Requires: NAVIDROME_URL, NAVIDROME_USER, NAVIDROME_PASS in env.
+
+import argparse
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+from urllib.request import urlopen
+from urllib.error import URLError
+from urllib.parse import urlencode
+
+BEETS_DB = Path.home() / "music_library" / "beets.db"
+NAVIDROME_URL = os.environ.get("NAVIDROME_URL", "http://localhost:4533").rstrip("/")
+NAVIDROME_USER = os.environ.get("NAVIDROME_USER", "")
+NAVIDROME_PASS = os.environ.get("NAVIDROME_PASS", "")
+
+# Retry: Navidrome indexes on a scan cycle (ScanSchedule=@every 5m by default).
+# We nudge it with startScan.view at the start, then retry generously enough
+# to cover the worst-case full-rescan latency (a couple of minutes).
+SEARCH_RETRIES = 18
+RETRY_DELAY = 10
+
+
+def log(msg):
+    print(f"[star] {msg}", flush=True)
+
+
+def subsonic_request(endpoint, **params):
+    if not NAVIDROME_USER or not NAVIDROME_PASS:
+        raise RuntimeError("NAVIDROME_USER/PASS not set in env")
+    salt = secrets.token_hex(6)
+    token = hashlib.md5((NAVIDROME_PASS + salt).encode()).hexdigest()
+    query = {
+        "u": NAVIDROME_USER, "t": token, "s": salt,
+        "v": "1.16.1", "c": "star-new-albums", "f": "json",
+        **params,
+    }
+    url = f"{NAVIDROME_URL}/rest/{endpoint}?{urlencode(query)}"
+    with urlopen(url, timeout=15) as resp:
+        data = json.loads(resp.read())
+    return data.get("subsonic-response", {})
+
+
+def norm(s):
+    # Loose normalization for fuzzy matching: lowercase, drop leading "the ",
+    # keep only alphanumerics. Handles "The Velvet Underground" vs "Velvet
+    # Underground" and "Either/Or" vs "Either Or".
+    s = s.lower().strip()
+    if s.startswith("the "):
+        s = s[4:]
+    return "".join(c for c in s if c.isalnum())
+
+
+def find_album_id(artist, album):
+    """Search Navidrome for an album matching (artist, album). Fuzzy."""
+    q = f"{artist} {album}"
+    r = subsonic_request("search3.view", query=q, albumCount=20, songCount=0, artistCount=0)
+    candidates = r.get("searchResult3", {}).get("album", [])
+    if not candidates:
+        return None, None, None
+
+    want_artist = norm(artist)
+    want_album = norm(album)
+
+    # Prefer exact normalized match on both
+    for a in candidates:
+        if norm(a.get("artist", "")) == want_artist and norm(a.get("name", "")) == want_album:
+            return a.get("id"), a.get("name"), a.get("artist")
+
+    # Fallback: substring match on both
+    for a in candidates:
+        if want_album in norm(a.get("name", "")) and want_artist in norm(a.get("artist", "")):
+            return a.get("id"), a.get("name"), a.get("artist")
+
+    return None, None, None
+
+
+def star_album(album_id):
+    r = subsonic_request("star.view", albumId=album_id)
+    return r.get("status") == "ok"
+
+
+def trigger_rescan():
+    """Kick Navidrome to scan now instead of waiting for the 5min cycle."""
+    try:
+        subsonic_request("startScan.view")
+        return True
+    except (URLError, RuntimeError):
+        return False
+
+
+def parse_since(value):
+    """Accept ISO timestamp or unix float, return unix float."""
+    try:
+        return float(value)
+    except ValueError:
+        pass
+    # Normalize: treat bare date as local midnight
+    try:
+        return datetime.fromisoformat(value).timestamp()
+    except ValueError:
+        raise SystemExit(f"can't parse --since value: {value!r}")
+
+
+def main():
+    p = argparse.ArgumentParser(description="Star recently-added beets albums in Navidrome.")
+    g = p.add_mutually_exclusive_group(required=True)
+    g.add_argument("--since", help="ISO timestamp or unix seconds; star albums added after this.")
+    g.add_argument("--since-seconds-ago", type=float, help="Star albums added in the last N seconds.")
+    p.add_argument("--dry-run", action="store_true", help="Show what would be starred without calling Navidrome.")
+    args = p.parse_args()
+
+    if args.since_seconds_ago is not None:
+        since = time.time() - args.since_seconds_ago
+    else:
+        since = parse_since(args.since)
+
+    # Look up recently-added albums in beets.
+    conn = sqlite3.connect(str(BEETS_DB))
+    rows = conn.execute(
+        "SELECT albumartist, album FROM albums WHERE added > ? ORDER BY added ASC",
+        (since,),
+    ).fetchall()
+    conn.close()
+
+    if not rows:
+        log("No new albums to star.")
+        return 0
+
+    log(f"{len(rows)} new album(s) since {datetime.fromtimestamp(since).isoformat(timespec='seconds')}")
+
+    # Kick off a Navidrome rescan so freshly-added albums are searchable.
+    # No-op for --dry-run since we're not going to call the star API anyway.
+    if not args.dry_run:
+        if trigger_rescan():
+            log("  triggered Navidrome rescan (startScan.view)")
+        else:
+            log("  WARN: couldn't trigger rescan; relying on periodic scan.")
+
+    starred = not_found = failed = 0
+    for artist, album in rows:
+        if args.dry_run:
+            log(f"  WOULD star: {artist} — {album}")
+            continue
+
+        album_id = nv_name = nv_artist = None
+        for attempt in range(SEARCH_RETRIES):
+            try:
+                album_id, nv_name, nv_artist = find_album_id(artist, album)
+            except (URLError, RuntimeError) as e:
+                log(f"  search ERROR: {artist} — {album}: {e}")
+                break
+            if album_id:
+                break
+            if attempt < SEARCH_RETRIES - 1:
+                time.sleep(RETRY_DELAY)
+
+        if not album_id:
+            log(f"  NOT FOUND in Navidrome after {SEARCH_RETRIES} tries: {artist} — {album}")
+            not_found += 1
+            continue
+
+        try:
+            if star_album(album_id):
+                log(f"  starred: {nv_artist} — {nv_name}")
+                starred += 1
+            else:
+                log(f"  star returned non-ok: {nv_artist} — {nv_name}")
+                failed += 1
+        except (URLError, RuntimeError) as e:
+            log(f"  star ERROR: {artist} — {album}: {e}")
+            failed += 1
+
+    log(f"Done: {starred} starred, {not_found} not found, {failed} failed")
+    return 0 if failed == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

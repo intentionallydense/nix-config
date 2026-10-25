@@ -4,7 +4,27 @@
 { pkgs, config, username, musicLibraryDir, ... }:
 let
   musicDir = musicLibraryDir;
-  scriptsDir = "${musicDir}/scripts";
+
+  # The timer-reachable import scripts run from the read-only Nix store, not
+  # from the iodide-writable ${musicDir}/scripts (red-team run 1, H3): with the
+  # ExecStart under /srv, anything that could write there — a compromised agent
+  # running as iodide — got scheduled execution every 15 min with the import
+  # unit's injected service secrets in its environment. music-import calls two
+  # siblings (music-import-sweep, star-new-albums) via SCRIPTS_DIR, so all three
+  # must live in the store or the move is pointless; SCRIPTS_DIR is patched to
+  # point at the bundle. These are also on iodide's PATH (systemPackages below)
+  # so manual runs use the same store copies. The other ~8 scripts in that dir
+  # (aotd-*, mp3-sync, echo-selection, …) are manual/laptop tools no systemd
+  # timer reaches, and stay live-editable in ${musicDir}/scripts.
+  musicScripts = pkgs.runCommandLocal "music-import-scripts" { } ''
+    mkdir -p $out/bin
+    cp ${./scripts/music-import}       $out/bin/music-import
+    cp ${./scripts/music-import-sweep} $out/bin/music-import-sweep
+    cp ${./scripts/star-new-albums}    $out/bin/star-new-albums
+    chmod +x $out/bin/*
+    substituteInPlace $out/bin/music-import \
+      --replace 'SCRIPTS_DIR="$HOME/music_library/scripts"' "SCRIPTS_DIR=\"$out/bin\""
+  '';
 
   # Python environment for music-shelf
   musicPython = pkgs.python3.withPackages (ps: with ps; [
@@ -144,6 +164,7 @@ in
     pkgs.ffmpeg
     pkgs.chromaprint  # AcoustID fingerprinting (fpcalc)
     musicPython
+    musicScripts  # music-import + sweep + star-new-albums on PATH for manual runs
   ];
 
   # --- music-shelf: unified search web UI ---
@@ -177,7 +198,7 @@ in
     serviceConfig = {
       Type = "oneshot";
       User = username;
-      ExecStart = "${scriptsDir}/music-import";
+      ExecStart = "${musicScripts}/bin/music-import";
       ExecStartPost = [
         # healthchecks dead-man ping — only fires on a successful run (oneshot
         # ExecStartPost semantics), so grace expiry catches both a failing

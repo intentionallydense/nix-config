@@ -1,0 +1,319 @@
+#!/usr/bin/env bash
+# music-import — processes incoming/ downloads into the beets-managed library.
+# Pipeline: per-album readiness gate → safe conversion → corrupt check
+#   → beet import → sweep newly added tracks → auto-star.
+# Ambiguous album merges and whole-library reconciliation are manual tasks.
+# Env: SLSKD_API_KEY/SLSKD_URL for the readiness gate,
+#   NAVIDROME_USER/PASS optional for auto-star.
+# Used by: aotd-download, auto-import timer, manual use.
+
+set -euo pipefail
+
+INCOMING="$HOME/music_library/incoming"
+INCOMPLETE="$INCOMING/.incomplete"
+FAILED="$INCOMING/.failed"
+LOG="$HOME/music_library/import.log"
+SCRIPTS_DIR="$HOME/music_library/scripts"
+
+# Record start time so star-new-albums can pick up exactly this run's additions.
+RUN_START=$(date +%s)
+
+run_failed=0
+
+log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG"; }
+
+# Serialize timer and manual runs before any file or database mutations.
+exec 9>"$HOME/music_library/.music-import.lock"
+if ! flock -n 9; then
+    log "Another import is running, exiting."
+    exit 0
+fi
+
+cleanup_empty_dirs() {
+    local d
+    # Start at non-hidden roots: never descend into .incomplete or .failed.
+    # GNU find cannot combine -prune and -delete.
+    for d in "$INCOMING"/*/; do
+        [[ -d "$d" ]] || continue
+        find "$d" -depth -type d -empty -delete
+    done
+}
+cleanup_empty_dirs
+
+# quarantine <file> — move a bad file into .failed/ (preserving its album
+# subdir) instead of deleting it. Nothing in this pipeline should silently
+# destroy data: a "corrupt" file might be a transient ffmpeg/disk hiccup, and
+# quarantined files are surfaced in music-shelf's status panel for review.
+# beets ignores dotdirs by default, so .failed/ never gets imported.
+quarantine() {
+    local f="$1"
+    local rel="${f#"$INCOMING"/}"
+    local dest="$FAILED/$(dirname "$rel")"
+    run_failed=1
+    mkdir -p "$dest"
+    # Each quarantine event gets a unique directory; never overwrite evidence.
+    dest=$(mktemp -d "$dest/event.XXXXXXXX")
+    if mv "$f" "$dest/"; then
+        log "  QUARANTINED: $rel -> .failed/"
+    else
+        # Pre-UMask-fix slskd dirs may not be group-writable; don't die on it.
+        log "  WARN: could not quarantine $rel (permissions?), leaving in place."
+    fi
+}
+
+# Skip if incoming is empty (ignore .incomplete dir and hidden files)
+shopt -s nullglob
+files=("$INCOMING"/*)
+real_files=()
+for f in "${files[@]}"; do
+    case "$(basename "$f")" in .incomplete|.failed) continue ;; esac
+    real_files+=("$f")
+done
+if [[ ${#real_files[@]} -eq 0 ]]; then
+    log "Nothing in incoming/, exiting."
+    exit 0
+fi
+shopt -u nullglob
+
+log "=== music-import started ==="
+log "Files/dirs in incoming/: ${#real_files[@]}"
+
+# Do not merge live download directories. Album-title matching is not release
+# identity; keep ambiguous releases separate under beets duplicate_action:keep.
+
+# --- Step 0.5: Per-album readiness gate ---
+# slskd moves each completed track from .incomplete/ into its album dir, so a
+# mid-download album looks like a real dir with files. The OLD gate deferred
+# the entire import while ANYTHING in incoming/ had a recent write — one live
+# download starved every finished album. This gate judges each album dir on
+# its own: importable when
+#   (a) slskd's API reports no queued/in-progress transfers into it, AND
+#   (b) it has no fresh partials under .incomplete/<same name>/, AND
+#   (c) its own newest write is >GRACE_SECS old (covers API blind spots:
+#       slskd down, key missing, non-slskd drops).
+# A stalled peer that resumes hours later keeps its album correctly held via
+# (a) — the old mtime gate would eventually import the partial.
+GRACE_SECS=180
+SLSKD_URL="${SLSKD_URL:-http://localhost:5030}"
+
+active_dirs=""
+if [[ -n "${SLSKD_API_KEY:-}" ]]; then
+    active_dirs=$(curl -sf -m 10 -H "X-API-Key: $SLSKD_API_KEY" \
+        "$SLSKD_URL/api/v0/transfers/downloads" | python3 -c '
+import json, sys
+try:
+    users = json.load(sys.stdin)
+    if not isinstance(users, list):
+        raise ValueError("expected transfer list")
+except Exception:
+    sys.exit(1)
+for u in users or []:
+    for d in u.get("directories", []):
+        if any(not f.get("state", "").startswith("Completed")
+               for f in d.get("files", [])):
+            # remote dir basename == local incoming/ subdir name
+            print(d.get("directory", "").replace("\\", "/").rsplit("/", 1)[-1])
+') || { log "ERROR: slskd readiness check failed; leaving incoming files untouched."; exit 1; }
+else
+    log "ERROR: SLSKD_API_KEY is required to check active transfers."
+    exit 1
+fi
+
+TARGETS=()
+deferred=0
+shopt -s nullglob
+for d in "$INCOMING"/*/; do
+    d="${d%/}"
+    name="$(basename "$d")"
+    case "$name" in .incomplete|.failed) continue ;; esac
+    if [[ -n "$active_dirs" ]] && grep -Fxq "$name" <<<"$active_dirs"; then
+        deferred=$((deferred + 1)); continue
+    fi
+    if [[ -d "$INCOMPLETE/$name" ]] && find "$INCOMPLETE/$name" -type f -mmin -60 2>/dev/null | grep -q .; then
+        deferred=$((deferred + 1)); continue
+    fi
+    newest=$(find "$d" -type f -printf '%T@\n' 2>/dev/null | awk 'BEGIN { m=0 } $1>m { m=$1 } END { if (m) printf "%.0f\n", m }')
+    if [[ -n "$newest" ]] && (( RUN_START - ${newest%.*} < GRACE_SECS )); then
+        deferred=$((deferred + 1)); continue
+    fi
+    TARGETS+=("$d")
+done
+# loose files dropped straight into incoming/ (rare): mtime-gated only
+for f in "$INCOMING"/*; do
+    [[ -f "$f" ]] || continue
+    age=$(( RUN_START - $(stat -c %Y "$f" 2>/dev/null || echo 0) ))
+    [[ "$age" -ge "$GRACE_SECS" ]] && TARGETS+=("$f")
+done
+shopt -u nullglob
+
+if [[ ${#TARGETS[@]} -eq 0 ]]; then
+    log "No albums ready ($deferred still downloading/settling), deferring."
+    exit 0
+fi
+log "Ready to import: ${#TARGETS[@]} album(s)/file(s); deferred: $deferred."
+
+# --- Step 1: Convert non-MP3 audio to MP3 ---
+# FLAC and other lossless → 320kbps MP3. Other lossy formats → MP3 at source bitrate.
+log "Step 1: Converting non-MP3 audio files to MP3..."
+converted=0
+failed=0
+while IFS= read -r -d '' file; do
+    ext="${file##*.}"
+    ext_lower="$(echo "$ext" | tr '[:upper:]' '[:lower:]')"
+
+    case "$ext_lower" in
+        flac|ogg|opus|m4a|mp4|aac|wma|wav|aiff|alac|ape|wv) ;;
+        *) continue ;;
+    esac
+
+    # Quarantine probable full-disc rips: one audio file spanning a whole CD
+    # can't be split into tracks and causes infinite import loops. Judge by
+    # DURATION (>25 min), not size — size alone is a false-positive machine:
+    # hi-res/long legit tracks (classical, ambient, post-rock) routinely
+    # exceed 50MB (2026-07-02: the old >50MB rule quarantined 26 legit FLACs
+    # incl. most of the Hungarian Rhapsodies; pre-quarantine code would have
+    # deleted them).
+    dur=$(ffprobe -v quiet -show_entries format=duration -of csv=p=0 "$file" 2>/dev/null || true)
+    dur=${dur%.*}
+    if [[ "$dur" =~ ^[0-9]+$ && "$dur" -gt 1500 ]]; then
+        log "  WARN: $(basename "$file") is $(( dur / 60 ))min long — likely a full-disc rip, quarantining."
+        quarantine "$file"
+        continue
+    fi
+
+    outfile="${file%.*}.mp3"
+    if [[ -e "$outfile" || -L "$outfile" ]]; then
+        log "ERROR: MP3 destination already exists; preserving both files: $outfile"
+        exit 1
+    fi
+    tmpout=$(mktemp --tmpdir="$(dirname "$outfile")" '.music-convert.XXXXXXXX.mp3')
+    # ffmpeg never writes the final filename. Publish without overwriting it.
+    if ffmpeg_err=$(ffmpeg -nostdin -hide_banner -nostats -i "$file" -ab 320k -map_metadata 0 -id3v2_version 3 -y "$tmpout" 2>&1 >/dev/null) &&
+       ffprobe -v error "$tmpout" >/dev/null 2>&1; then
+        chmod --reference="$file" "$tmpout"
+        if ! ln "$tmpout" "$outfile"; then
+            rm -f "$tmpout"
+            log "ERROR: destination appeared during conversion; source preserved: $file"
+            exit 1
+        fi
+        rm "$tmpout"
+        rm "$file"
+        for i in "${!TARGETS[@]}"; do
+            [[ "${TARGETS[$i]}" == "$file" ]] && TARGETS[$i]="$outfile"
+        done
+        converted=$((converted + 1))
+    else
+        log "  WARN: Failed to convert $(basename "$file"), quarantining."
+        log "        ffmpeg: $(echo "$ffmpeg_err" | tail -2 | tr '\n' ' ')"
+        rm -f "$tmpout"
+        quarantine "$file"
+        failed=$((failed + 1))
+    fi
+done < <(find "${TARGETS[@]}" -type f -print0)
+
+log "  Converted $converted files, $failed failures."
+
+# --- Step 2: Corrupt check — remove files that fail ffprobe ---
+log "Step 2: Checking for corrupt files..."
+corrupt=0
+while IFS= read -r -d '' file; do
+    if ! ffprobe -v quiet "$file" 2>/dev/null; then
+        log "  WARN: corrupt file (failed ffprobe), quarantining: $(basename "$file")"
+        quarantine "$file"
+        corrupt=$((corrupt + 1))
+    fi
+done < <(find "${TARGETS[@]}" -type f -name '*.mp3' -print0)
+
+log "  Quarantined $corrupt corrupt files."
+
+# --- Step 3: Clean up empty directories ---
+# -mindepth 1 prevents deleting incoming/ itself, which breaks slskd on restart.
+cleanup_empty_dirs
+
+# --- Step 4: Beet import (READY targets only — deferred albums stay put) ---
+# Re-filter: conversion/quarantine may have emptied some ready dirs.
+real_remaining=()
+for t in "${TARGETS[@]}"; do
+    [[ -e "$t" ]] || continue
+    if [[ -d "$t" ]]; then
+        find "$t" -type f 2>/dev/null | grep -q . && real_remaining+=("$t")
+    else
+        real_remaining+=("$t")
+    fi
+done
+
+if [[ ${#real_remaining[@]} -eq 0 ]]; then
+    log "No files left after cleanup, nothing to import."
+    log "=== music-import finished ==="
+    exit "$run_failed"
+fi
+
+log "Step 3: Running beet import..."
+# --quiet: auto-accept strong matches without prompting (headless pipeline).
+# --quiet-fallback=asis: when no strong MusicBrainz match, import using existing
+#   tags from the files (Soulseek downloads usually have decent tags already).
+# This ensures albums always get imported rather than stuck in incoming/.
+if ! beet import --quiet --quiet-fallback=asis "${real_remaining[@]}" 2>&1 | tee -a "$LOG"; then
+    log "ERROR: beet import failed; post-import mutations skipped."
+    exit 1
+fi
+
+# Clean up empty dirs left after beet moves files out
+cleanup_empty_dirs
+
+# Only sweep tracks added by this run. A full sweep remains available manually.
+log "Step 3.5: Checking newly imported tracks for non-MP3 audio..."
+if ! "$SCRIPTS_DIR/music-import-sweep" --since "$RUN_START" 2>&1 | tee -a "$LOG"; then
+    log "ERROR: post-import sweep failed."
+    exit 1
+fi
+
+# Whole-library `beet update` used to cost 7–9s every import and could delete
+# unrelated missing-file records. Reconciliation is now an explicit manual task.
+# Correct permissions only for artwork belonging to newly added albums.
+log "Step 3.7: Fixing new cover-art permissions..."
+python3 - "$RUN_START" <<'PYART'
+import os, sqlite3, sys
+root = os.path.expanduser("~/music_library/library")
+con = sqlite3.connect("file:" + os.path.expanduser("~/music_library/beets.db") + "?mode=ro", uri=True)
+for (raw,) in con.execute("SELECT artpath FROM albums WHERE added >= ? AND artpath IS NOT NULL", (float(sys.argv[1]),)):
+    path = os.fsdecode(raw)
+    if not path:
+        continue
+    if not os.path.isabs(path):
+        path = os.path.join(root, path)
+    if os.path.isfile(path):
+        os.chmod(path, os.stat(path).st_mode | 0o044)
+con.close()
+PYART
+
+# Keep same-title releases separate. The former five-hour merge heuristic
+# could combine distinct releases and sideline unrelated track numbers.
+
+# --- Step 4: Star freshly-added albums in Navidrome ---
+# Needs NAVIDROME_URL/USER/PASS in env (passed via sops mp3-sync-env by the
+# systemd unit). If creds aren't present we silently skip — script is safe to
+# run outside the systemd unit for debugging.
+if [[ -n "${NAVIDROME_USER:-}" && -n "${NAVIDROME_PASS:-}" ]]; then
+    log "Step 4: Starring newly-imported albums in Navidrome..."
+    if ! "$SCRIPTS_DIR/star-new-albums" --since "$RUN_START" 2>&1 | tee -a "$LOG"; then
+        log "ERROR: star-new-albums failed."
+        run_failed=1
+    fi
+else
+    log "Step 4: Skipping auto-star (NAVIDROME_USER/PASS not in env)."
+fi
+
+# Surface quarantined files so they don't rot unnoticed (also shown in
+# music-shelf's status panel).
+failed_count=0
+if [[ -d "$FAILED" ]]; then
+    failed_count=$(find "$FAILED" -type f | wc -l)
+fi
+if [[ "$failed_count" -gt 0 ]]; then
+    log "NOTE: $failed_count file(s) in incoming/.failed awaiting review."
+fi
+
+log "=== music-import finished ==="
+
+exit "$run_failed"
