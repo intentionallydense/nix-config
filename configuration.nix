@@ -70,6 +70,26 @@
   # modules add their service users to this group for the /srv/media libraries.
   users.groups.media = { };
 
+  # /srv/media (music + books) lives on its own Hetzner volume ("media", 80G),
+  # off the root disk. Formatted by hand: mkfs.ext4 -L media. nofail keeps a
+  # detached volume from dropping boot into emergency mode; RequiresMountsFor
+  # below keeps the media services (and restic) from starting on an empty
+  # /srv/media on the root disk instead.
+  fileSystems."/srv/media" = {
+    device = "/dev/disk/by-id/scsi-0HC_Volume_107277420";
+    fsType = "ext4";
+    options = [ "nofail" "noatime" ];
+  };
+  systemd.services = lib.genAttrs [
+    "navidrome"
+    "slskd"
+    "music-shelf"
+    "music-auto-import"
+    "calibre-web"
+    "books-init"
+    "restic-backups-tin"
+  ] (_: { unitConfig.RequiresMountsFor = [ "/srv/media" ]; });
+
   # music-import and the laptop's SSH echo-selection helper still use this
   # path. Preserve it even though USB device services now live on the laptop.
   systemd.tmpfiles.rules = [
