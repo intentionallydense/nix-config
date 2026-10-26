@@ -1,4 +1,4 @@
-# Real HTTPS names for the tailnet services: photos./music./shelf./board./forecasts.
+# Real HTTPS names for the tailnet services: photos./music./shelf./board./forecasts./books.
 # intentiondense.net. Public DNS points these names at tin's TAILNET addresses
 # (100.65.236.26 / fd7a:115c:a1e0::635:ec1b), so they only resolve to something
 # reachable from inside the tailnet — nothing new is exposed.
@@ -50,6 +50,12 @@ let
     };
     forecasts = {
       port = 8799; # forecasts (modules/forecasts)
+    };
+    books = {
+      port = 8084; # Calibre-Web (modules/books)
+      extra = ''
+        client_max_body_size 500M; # ebook uploads from the web UI
+      '';
     };
   };
 

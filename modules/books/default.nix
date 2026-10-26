@@ -1,4 +1,6 @@
-# Calibre-Web on port 8084; USB device sync belongs on the laptop.
+# Calibre-Web on 127.0.0.1:8084, served to the tailnet as
+# https://books.intentiondense.net (modules/tailnet-https). USB device sync
+# belongs on the laptop.
 {
   pkgs,
   username,
@@ -23,13 +25,12 @@ in
 
   # --- Calibre-Web: book library web UI ---
   # First-run admin: admin / admin123 — log in and change ASAP.
-  # Listens on 0.0.0.0 but firewall trusts tailscale0 only, so it's tailnet-only.
+  # Localhost only; nginx's books. vhost is the tailnet front door.
   services.calibre-web = {
     enable = true;
-    openFirewall = false; # tailnet-only via trustedInterfaces (closes 8084 on LAN)
-    listen.ip = "0.0.0.0";
-    # Preserve the established client URL.
-    listen.port = 8084;
+    openFirewall = false;
+    listen.ip = "127.0.0.1";
+    listen.port = 8084; # modules/alerts probes localhost:8084
     options = {
       calibreLibrary = libraryDir;
       enableBookUploading = true;        # upload epubs from the web UI on any device
