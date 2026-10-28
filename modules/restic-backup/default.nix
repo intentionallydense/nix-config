@@ -73,6 +73,8 @@ in
       "/srv/media/music"
       # Research projects: code, reports, derived results, GPU-run outputs.
       "/home/iodide/projects"
+      # Tin iPhone app: code and voice notes (models/ is re-downloadable).
+      "/home/iodide/personal-app"
     ];
     exclude = [
       # Regenerable immich derivatives — originals + DB are what matter.
@@ -85,6 +87,7 @@ in
       "__pycache__"
       "node_modules"
       ".cache"
+      "/home/iodide/personal-app/models"
     ];
 
     pruneOpts = [
