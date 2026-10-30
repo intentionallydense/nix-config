@@ -23,6 +23,19 @@ in
     "d ${dir}/data 0700 ${username} users -"
   ];
 
+  # Lets the user (and agents working as them) deploy server/ changes with a
+  # plain `systemctl restart personal-app`, no sudo. Restart only, this unit only.
+  security.polkit.extraConfig = ''
+    polkit.addRule(function(action, subject) {
+      if (action.id == "org.freedesktop.systemd1.manage-units" &&
+          action.lookup("unit") == "personal-app.service" &&
+          action.lookup("verb") == "restart" &&
+          subject.user == "${username}") {
+        return polkit.Result.YES;
+      }
+    });
+  '';
+
   systemd.services.personal-app = {
     description = "personal-app backend (voice notes, reading list, mini-apps)";
     after = [ "network.target" ];
