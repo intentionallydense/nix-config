@@ -1,7 +1,9 @@
 # personal-app: backend for the "Tin" iPhone app (code in ~/personal-app).
 #
 # Serves the mini-apps in web/ and takes voice-note uploads, which it
-# transcribes locally with whisper.cpp into voice-notes/YYYY-MM-DD/.
+# transcribes locally with whisper.cpp into voice-notes/YYYY-MM-DD/. Anything
+# else devices send (reading list, later health data) goes under data/; saved
+# articles are fetched and turned into markdown with trafilatura.
 #
 # Served at https://app.intentiondense.net, a tailnet-only vhost in
 # modules/tailnet-https. There's no app login: the tailnet is the auth boundary,
@@ -16,13 +18,16 @@ let
 in
 {
   # Must exist before the service starts: BindPaths is set up first.
-  systemd.tmpfiles.rules = [ "d ${dir}/voice-notes 0700 ${username} users -" ];
+  systemd.tmpfiles.rules = [
+    "d ${dir}/voice-notes 0700 ${username} users -"
+    "d ${dir}/data 0700 ${username} users -"
+  ];
 
   systemd.services.personal-app = {
-    description = "personal-app backend (voice notes, mini-apps)";
+    description = "personal-app backend (voice notes, reading list, mini-apps)";
     after = [ "network.target" ];
     wantedBy = [ "multi-user.target" ];
-    path = [ pkgs.ffmpeg-headless pkgs.whisper-cpp ];
+    path = [ pkgs.ffmpeg-headless pkgs.whisper-cpp pkgs.python3Packages.trafilatura ];
     environment.PYTHONUNBUFFERED = "1";
     serviceConfig = {
       Type = "simple";
@@ -34,10 +39,10 @@ in
       Nice = 10;
       MemoryMax = "4G";
       # /home is an empty tmpfs apart from the project (read-only) and the
-      # directory the app writes: voice-notes/.
+      # directories the app writes: voice-notes/ and data/.
       ProtectHome = "tmpfs";
       BindReadOnlyPaths = [ dir ];
-      BindPaths = [ "${dir}/voice-notes" ];
+      BindPaths = [ "${dir}/voice-notes" "${dir}/data" ];
     } // import ../hardening.nix;
   };
 }
