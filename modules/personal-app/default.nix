@@ -2,8 +2,10 @@
 #
 # Serves the mini-apps in web/ and takes voice-note uploads, which it
 # transcribes locally with whisper.cpp into voice-notes/YYYY-MM-DD/. Anything
-# else devices send (reading list, later health data) goes under data/; saved
-# articles are fetched and turned into markdown with trafilatura.
+# else devices send (reading list, Apple Health, jet-lag trips) goes under
+# data/. Saved articles are turned into markdown with trafilatura, then read
+# aloud with Kokoro (personal-app-tts; model in models/kokoro, fetched by
+# server/fetch-tts.sh).
 #
 # Served at https://app.intentiondense.net, a tailnet-only vhost in
 # modules/tailnet-https. There's no app login: the tailnet is the auth boundary,
@@ -15,6 +17,13 @@
 { pkgs, username, ... }:
 let
   dir = "/home/${username}/personal-app";
+  ttsPython = pkgs.python3.withPackages (ps: [ ps.kokoro ps.soundfile ps.spacy-models.en_core_web_sm ]);
+  # Kokoro + PyTorch live here rather than in the service's own python, which
+  # stays stdlib-only. torch wants a writable cache dir; PrivateTmp gives one.
+  tts = pkgs.writeShellScriptBin "personal-app-tts" ''
+    export XDG_CACHE_HOME=/tmp/cache
+    exec ${ttsPython}/bin/python3 -I ${dir}/server/tts.py "$@"
+  '';
 in
 {
   # Must exist before the service starts: BindPaths is set up first.
@@ -37,10 +46,10 @@ in
   '';
 
   systemd.services.personal-app = {
-    description = "personal-app backend (voice notes, reading list, mini-apps)";
+    description = "personal-app backend (voice notes, reading list, health, mini-apps)";
     after = [ "network.target" ];
     wantedBy = [ "multi-user.target" ];
-    path = [ pkgs.ffmpeg-headless pkgs.whisper-cpp pkgs.python3Packages.trafilatura ];
+    path = [ pkgs.ffmpeg-headless pkgs.whisper-cpp pkgs.python3Packages.trafilatura tts ];
     environment.PYTHONUNBUFFERED = "1";
     serviceConfig = {
       Type = "simple";
