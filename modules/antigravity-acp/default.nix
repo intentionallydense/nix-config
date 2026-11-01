@@ -1,0 +1,54 @@
+# antigravity-acp: Google's Antigravity ACP server, the runtime T3 Code's
+# "Antigravity" provider drives (Gemini models, Google-account sign-in).
+#
+# T3 can download this itself into ~/.t3, but that copy lives outside Nix.
+# Packaged here instead, with the same zip and sha256 T3 pins (T3 0.1.6 pins
+# 1.4.1). On iodide's PATH, T3 finds `agy_acp_server.par` and checks for its
+# `localharness_external` sibling, so both go in bin/.
+#
+# The .par is a ~930 MB self-extracting Python bundle (zip appended to an ELF)
+# that only needs glibc. Only set the interpreter: strip/patchelf --shrink-rpath
+# and friends would corrupt the appended archive, so the rest of fixup is off.
+# localharness_external is static.
+#
+# Bumping: when T3 updates its pinned release, change version + hash (copy the
+# sha256 hex from the T3 error/installer, or `nix store prefetch-file`).
+#
+# Used by: tin.
+{ pkgs, username, ... }:
+let
+  agy-acp-server = pkgs.stdenvNoCC.mkDerivation rec {
+    pname = "agy-acp-server";
+    version = "1.4.1";
+    src = pkgs.fetchurl {
+      url = "https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-${version}-linux-x86_64.zip";
+      hash = "sha256-LjcBLOsqXH/HMJtuZZYjT7Y37jxipRmfZdTL53eHE4Q=";
+    };
+    nativeBuildInputs = [
+      pkgs.unzip
+      pkgs.patchelf
+    ];
+    sourceRoot = ".";
+    dontConfigure = true;
+    dontBuild = true;
+    dontFixup = true;
+    installPhase = ''
+      runHook preInstall
+      install -Dm755 agy_acp_server.par $out/bin/agy_acp_server.par
+      install -Dm755 localharness_external $out/bin/localharness_external
+      patchelf --set-interpreter "$(cat ${pkgs.stdenv.cc}/nix-support/dynamic-linker)" \
+        $out/bin/agy_acp_server.par
+      runHook postInstall
+    '';
+    meta = {
+      description = "Antigravity ACP server (runtime for T3 Code's Antigravity provider)";
+      homepage = "https://antigravity.google";
+      license = pkgs.lib.licenses.unfree;
+      platforms = [ "x86_64-linux" ];
+      sourceProvenance = [ pkgs.lib.sourceTypes.binaryNativeCode ];
+    };
+  };
+in
+{
+  users.users.${username}.packages = [ agy-acp-server ];
+}

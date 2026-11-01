@@ -29,6 +29,7 @@
     ./modules/inventory
     ./modules/tailscale-sandbox
     ./modules/nix-ld
+    ./modules/antigravity-acp
     ./modules/uv-cooldown
     ./modules/admin-account
     ./modules/docker-rootless
