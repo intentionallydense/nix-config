@@ -11,6 +11,9 @@
 # and friends would corrupt the appended archive, so the rest of fixup is off.
 # localharness_external is static.
 #
+# nodejs rides along: T3 needs a `node` on PATH for Antigravity sign-in and
+# sessions ("Antigravity sign-in requires Node.js" otherwise).
+#
 # Bumping: when T3 updates its pinned release, change version + hash (copy the
 # sha256 hex from the T3 error/installer, or `nix store prefetch-file`).
 #
@@ -50,5 +53,10 @@ let
   };
 in
 {
-  users.users.${username}.packages = [ agy-acp-server ];
+  # T3 runs its Antigravity sign-in and session helpers under `node` from PATH
+  # (any version; it only refuses its own bundled runtime).
+  users.users.${username}.packages = [
+    agy-acp-server
+    pkgs.nodejs
+  ];
 }
