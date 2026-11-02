@@ -33,6 +33,7 @@
     ./modules/uv-cooldown
     ./modules/admin-account
     ./modules/docker-rootless
+    ./modules/immich-storage
   ];
 
   networking.hostName = hostname;
