@@ -25,14 +25,19 @@ MNT=/mnt/immich-new
 [[ -b $DEV ]] || { echo "volume $DEV not attached" >&2; exit 1; }
 [[ -e $OLD ]] && { echo "$OLD already exists; migration already ran?" >&2; exit 1; }
 mountpoint -q "$SRC" && { echo "$SRC is already a mount point" >&2; exit 1; }
-if blkid "$DEV" >/dev/null 2>&1; then
-  echo "$DEV already has a filesystem; refusing to format it:" >&2
+fs_type=$(blkid -o value -s TYPE "$DEV" 2>/dev/null || true)
+fs_label=$(blkid -o value -s LABEL "$DEV" 2>/dev/null || true)
+if [[ -z $fs_type ]]; then
+  echo "== formatting $DEV (ext4, label immich)"
+  mkfs.ext4 -q -L immich "$DEV"
+elif [[ $fs_type == ext4 && $fs_label == immich ]]; then
+  # A previous run of this script formatted it; rsync below just catches up.
+  echo "== $DEV already formatted by this script (ext4, label immich); reusing it"
+else
+  echo "$DEV already has a different filesystem; refusing to touch it:" >&2
   blkid "$DEV" >&2
   exit 1
 fi
-
-echo "== formatting $DEV (ext4, label immich)"
-mkfs.ext4 -q -L immich "$DEV"
 
 echo "== stopping Immich"
 systemctl stop immich-server.service immich-machine-learning.service
@@ -44,8 +49,10 @@ trap 'mountpoint -q "$MNT" && umount "$MNT"' EXIT
 echo "== copying $SRC -> volume (this takes a while)"
 rsync -aHAX --numeric-ids --info=progress2 "$SRC"/ "$MNT"/
 
+# mkfs.ext4 creates /lost+found on the volume; it isn't in the source and
+# must not count as a difference.
 echo "== verifying copy"
-diff_out=$(rsync -aHAXn --numeric-ids --delete --itemize-changes "$SRC"/ "$MNT"/)
+diff_out=$(rsync -aHAXn --numeric-ids --delete --exclude=/lost+found --itemize-changes "$SRC"/ "$MNT"/)
 if [[ -n $diff_out ]]; then
   echo "copy differs from source; NOT switching over:" >&2
   echo "$diff_out" | head -20 >&2
