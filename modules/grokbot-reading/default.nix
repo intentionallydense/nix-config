@@ -1,0 +1,128 @@
+# grokbot-reading: grokbot sees the personal-app reading list and adds its
+# morning recommendations to it, through its share on tin. grokbot gets no
+# network access to app.intentiondense.net: everything there trusts the tailnet
+# as its login (it could post to the board as the user, read voice notes and
+# Health data).
+#
+# Out (reading-export, hourly): /srv/grokbot/share/reading-list/, read-only
+#   for grokbot. Metadata plus extracted text for the user's own saves; audio,
+#   source HTML and playback positions stay on tin.
+# In (reading-import, every 15 min): grokbot writes
+#   /srv/grokbot/share/reading-suggestions/YYYY-MM-DD.json. The importer is a
+#   DynamicUser that sees only that directory and may only connect to
+#   localhost. It takes https URLs plus a one-line note (at most 10 per file)
+#   and POSTs them to personal-app (via = "grokbot"). personal-app fetches
+#   the page itself.
+#
+# Closing the loop: the export sends back nothing tin fetched for a grokbot
+# suggestion (only its URL, note and the user's read state). Otherwise a
+# suggested URL that redirects or rebinds into tin's own network could get
+# tin to fetch something and hand it to grokbot.
+#
+# Used by: tin.
+{ pkgs, username, ... }:
+let
+  articles = "/home/${username}/personal-app/data/articles";
+  share = "/srv/grokbot/share";
+  outDir = "${share}/reading-list";
+  inDir = "${share}/reading-suggestions";
+
+  readme = pkgs.writeText "reading-list-README.md" ''
+    # Reading list
+
+    The articles the user has saved to read, copied from tin every hour.
+    This is a read-only copy: changes here don't reach tin.
+
+    - `reading-list.json`: `{"articles": [...]}`, newest first. Each has url,
+      title, author, site, published, description, saved_at, words, minutes,
+      `read` / `archived` (the user's own state), progress (0–1, how far they
+      got), status (`done` once the text is extracted), and `text`: the path
+      of the extracted markdown under `text/`, when there is one.
+    - `text/<id>.md`: the article text as extracted on tin.
+    - Your own suggestions show up with `"via": "grokbot"` and only url, note,
+      saved_at and the user's read/archived/progress state. You chose them, so
+      fetch them yourself if you need the text.
+
+    ## Adding to the list
+
+    Write `../reading-suggestions/YYYY-MM-DD.json` (today's date, one file a
+    day; write it in one go, as tin skips files changed in the last two
+    minutes and reads each file name once):
+
+        {"articles": [{"url": "https://…", "why": "one line on why"}]}
+
+    At most 10 articles, https only, `why` up to 300 characters of plain
+    text. Other fields are ignored. tin fetches each page itself and shows
+    `why` next to it in the user's reading list. A file that doesn't match is
+    skipped whole.
+  '';
+
+  exportScript = pkgs.writers.writePython3 "reading-export"
+    { flakeIgnore = [ "E501" ]; }
+    (builtins.readFile ./reading-export.py);
+  importScript = pkgs.writers.writePython3 "reading-import"
+    { flakeIgnore = [ "E501" ]; }
+    (builtins.readFile ./reading-import.py);
+in
+{
+  systemd.tmpfiles.rules = [
+    "d ${outDir} 2750 ${username} grokshare -" # grokbot reads, can't write
+    "d ${inDir} 2770 grokbot grokshare -" # grokbot writes
+  ];
+
+  systemd.services.reading-export = {
+    description = "Copy the reading list into grokbot's share";
+    serviceConfig = {
+      Type = "oneshot";
+      User = username;
+      Group = "grokshare";
+      UMask = "0027";
+      ExecStart = "${exportScript} ${articles} ${outDir} ${readme}";
+      ProtectHome = "tmpfs";
+      BindReadOnlyPaths = [ articles ];
+      ReadWritePaths = [ outDir ];
+      PrivateNetwork = true;
+    } // import ../hardening.nix // {
+      RestrictAddressFamilies = [ "AF_UNIX" ];
+    };
+  };
+
+  systemd.services.reading-import = {
+    description = "Add grokbot's reading suggestions to the reading list";
+    after = [ "personal-app.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      DynamicUser = true;
+      SupplementaryGroups = [ "grokshare" ];
+      StateDirectory = "reading-import";
+      ExecStart = "${importScript} ${inDir} /var/lib/reading-import http://127.0.0.1:8796/api/articles";
+      ProtectHome = true;
+      # Only the suggestions directory, read-only; the rest of /srv is hidden.
+      TemporaryFileSystem = "/srv";
+      BindReadOnlyPaths = [ inDir ];
+      IPAddressDeny = "any";
+      IPAddressAllow = "localhost";
+      MemoryMax = "256M";
+      RuntimeMaxSec = 300;
+    } // import ../hardening.nix // {
+      RestrictAddressFamilies = [ "AF_INET" "AF_INET6" ];
+      UMask = "0077";
+    };
+  };
+
+  systemd.timers.reading-export = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "hourly";
+      Persistent = true;
+    };
+  };
+
+  systemd.timers.reading-import = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "*:0/15";
+      Persistent = true;
+    };
+  };
+}

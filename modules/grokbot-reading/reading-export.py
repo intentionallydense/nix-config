@@ -17,6 +17,7 @@ from pathlib import Path
 ARTICLE_ID = re.compile(r"^[0-9a-f]{16}$")
 FIELDS = ["id", "url", "title", "author", "site", "published", "description",
           "saved_at", "status", "words", "minutes", "read", "archived", "progress"]
+SUGGESTED_FIELDS = ["id", "url", "via", "note", "saved_at", "read", "archived", "progress"]
 
 
 def write(path: Path, text: str) -> None:
@@ -35,6 +36,13 @@ def main() -> None:
         try:
             meta = json.loads((d / "meta.json").read_text())
         except (OSError, ValueError):
+            continue
+        if meta.get("via"):
+            # Suggested by grokbot: send back only what it gave us plus the
+            # user's own state. Anything tin fetched for that URL (title, text,
+            # errors) stays here, so a suggestion can't be used to make tin
+            # fetch something and report it back.
+            items.append({k: meta.get(k) for k in SUGGESTED_FIELDS})
             continue
         item = {k: meta.get(k) for k in FIELDS}
         md = d / "article.md"
