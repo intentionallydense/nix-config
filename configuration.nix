@@ -27,6 +27,7 @@
     ./modules/with-secret
     ./modules/grokbot-share
     ./modules/inventory
+    ./modules/reading-export
     ./modules/tailscale-sandbox
     ./modules/nix-ld
     ./modules/antigravity-acp
