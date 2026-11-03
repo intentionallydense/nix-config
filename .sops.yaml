@@ -23,7 +23,7 @@ keys:
   # private key is passphrase-protected and lives only in a password manager,
   # never on any host). This is the off-box recipient the restic recovery story
   # needs so a dead tin doesn't orphan the backup password — see
-  # modules/restic-backup. RESTORE-TEST BEFORE TRUST.
+  # modules/restic-backup. Decrypt tested by Sylvia (works), 2026-11-03.
   - &offline_recovery age1g9hahgaghg7h897892vcffayasvulujq7fr4epxfdc5pcaeqxayq6er52h
   # Retired 2026-10-25 (private key material confirmed gone, not just machines
   # repurposed): &fluoride_carbon (carbon, wiped) and &bromide_germanium
