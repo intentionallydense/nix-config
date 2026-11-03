@@ -34,14 +34,15 @@ let
 in
 {
   # --- Navidrome: music streaming server (Subsonic API) ---
-  # Web UI at :4533, mobile access via Amperfy/Symfonium/DSub.
+  # Web UI and Subsonic API at https://music.intentiondense.net (nginx →
+  # 127.0.0.1:4533, modules/tailnet-https); point Amperfy/Symfonium/DSub there.
   # Last.fm scrobbling: enable in Navidrome web UI > user settings > link Last.fm account.
   # The server-side API key is set below; per-user linking happens in the UI.
   services.navidrome = {
     enable = true;
-    openFirewall = false; # tailnet-only via trustedInterfaces (closes 4533 on LAN)
+    openFirewall = false;
     settings = {
-      Address = "0.0.0.0";
+      Address = "127.0.0.1"; # reached via nginx only, see tailnet-https
       Port = 4533;
       MusicFolder = "${musicDir}/library";
       DataFolder = "/var/lib/navidrome";
@@ -178,7 +179,7 @@ in
       Type = "simple";
       User = username;
       WorkingDirectory = "${musicDir}/music-shelf";
-      ExecStart = "${musicPython}/bin/python -m uvicorn server:app --host 0.0.0.0 --port 4534";
+      ExecStart = "${musicPython}/bin/python -m uvicorn server:app --host 127.0.0.1 --port 4534";
       Restart = "on-failure";
       RestartSec = 5;
       # Credentials managed by sops-nix (see sops.templates above)
@@ -233,8 +234,9 @@ in
     };
   };
 
-  # music-shelf (4534) is tailnet-only via trustedInterfaces — it binds 0.0.0.0
-  # (see ExecStart --host) but the firewall only trusts tailscale0, so no LAN
-  # opening is needed. (Removed allowedTCPPorts = [ 4534 ] 2026-06-01.)
+  # Navidrome (4533) and music-shelf (4534) bind 127.0.0.1 and are reached
+  # through nginx at music./shelf.intentiondense.net (tailnet-only, see
+  # modules/tailnet-https), so they stay unreachable even if the firewall changes.
+  # (They bound 0.0.0.0 behind trustedInterfaces until 2026-11-03.)
 
 }
