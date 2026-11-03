@@ -25,12 +25,15 @@ DECISION_FIELDS = ["id", "url", "note", "suggested_at", "status", "decided_at"]
 def write(path: Path, text: str) -> None:
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text)
+    # The share's default ACL would leave this group-writable; grokbot reads only.
+    os.chmod(tmp, 0o640)
     os.replace(tmp, path)
 
 
 def main() -> None:
     src, sugg, out, readme = (Path(a) for a in sys.argv[1:5])
     (out / "text").mkdir(exist_ok=True)
+    os.chmod(out / "text", 0o2750)
     items, keep = [], set()
     for d in sorted(src.iterdir()):
         if not ARTICLE_ID.match(d.name) or not (d / "meta.json").is_file():
