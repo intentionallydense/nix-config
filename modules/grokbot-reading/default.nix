@@ -113,7 +113,7 @@ in
       IPAddressDeny = "any";
       IPAddressAllow = "localhost";
       MemoryMax = "256M";
-      RuntimeMaxSec = 300;
+      TimeoutStartSec = 300; # a oneshot's run time is its start time
     } // import ../hardening.nix // {
       RestrictAddressFamilies = [ "AF_INET" "AF_INET6" ];
       UMask = "0077";
