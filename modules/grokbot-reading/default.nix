@@ -11,8 +11,10 @@
 #   /srv/grokbot/share/reading-suggestions/YYYY-MM-DD.json. The importer is a
 #   DynamicUser that sees only that directory and may only connect to
 #   localhost. It takes https URLs plus a one-line note (at most 10 per file)
-#   and POSTs them to personal-app (via = "grokbot"). personal-app fetches
-#   the page itself.
+#   and POSTs them to personal-app's /api/suggestions. Nothing is fetched
+#   then: the reading page's Suggested tab shows each URL as plain text, and
+#   tin fetches a page only once the user taps Add (it then becomes an
+#   ordinary article with via = "grokbot").
 #
 # Closing the loop: the export sends back nothing tin fetched for a grokbot
 # suggestion (only its URL, note and the user's read state). Otherwise a
@@ -23,6 +25,7 @@
 { pkgs, username, ... }:
 let
   articles = "/home/${username}/personal-app/data/articles";
+  suggestions = "/home/${username}/personal-app/data/suggestions";
   share = "/srv/grokbot/share";
   outDir = "${share}/reading-list";
   inDir = "${share}/reading-suggestions";
@@ -39,9 +42,11 @@ let
       got), status (`done` once the text is extracted), and `text`: the path
       of the extracted markdown under `text/`, when there is one.
     - `text/<id>.md`: the article text as extracted on tin.
-    - Your own suggestions show up with `"via": "grokbot"` and only url, note,
-      saved_at and the user's read/archived/progress state. You chose them, so
-      fetch them yourself if you need the text.
+    - Suggestions of yours the user added show up with `"via": "grokbot"` and
+      only url, note, saved_at and the user's read/archived/progress state.
+      You chose them, so fetch them yourself if you need the text.
+    - `suggestions.json`: every suggestion of yours tin has received, with
+      status `pending` (not looked at yet), `added` or `dismissed`, and when.
 
     ## Adding to the list
 
@@ -51,10 +56,11 @@ let
 
         {"articles": [{"url": "https://…", "why": "one line on why"}]}
 
-    At most 10 articles, https only, `why` up to 300 characters of plain
-    text. Other fields are ignored. tin fetches each page itself and shows
-    `why` next to it in the user's reading list. A file that doesn't match is
-    skipped whole.
+    At most 10 articles, https only, host names in plain ASCII, `why` up to
+    300 characters of plain text. Other fields are ignored. A file that
+    doesn't match is skipped whole. The user sees each URL as text with your
+    `why`, and adds or dismisses it; tin only fetches the ones added. A link
+    that was dismissed stays dismissed if you suggest it again.
   '';
 
   exportScript = pkgs.writers.writePython3 "reading-export"
@@ -77,9 +83,9 @@ in
       User = username;
       Group = "grokshare";
       UMask = "0027";
-      ExecStart = "${exportScript} ${articles} ${outDir} ${readme}";
+      ExecStart = "${exportScript} ${articles} ${suggestions}/suggestions.json ${outDir} ${readme}";
       ProtectHome = "tmpfs";
-      BindReadOnlyPaths = [ articles ];
+      BindReadOnlyPaths = [ articles "-${suggestions}" ]; # suggestions/ appears on first use
       ReadWritePaths = [ outDir ];
       PrivateNetwork = true;
     } // import ../hardening.nix // {
@@ -95,7 +101,7 @@ in
       DynamicUser = true;
       SupplementaryGroups = [ "grokshare" ];
       StateDirectory = "reading-import";
-      ExecStart = "${importScript} ${inDir} /var/lib/reading-import http://127.0.0.1:8796/api/articles";
+      ExecStart = "${importScript} ${inDir} /var/lib/reading-import http://127.0.0.1:8796/api/suggestions";
       ProtectHome = true;
       # Only the suggestions directory, read-only; the rest of /srv is hidden.
       TemporaryFileSystem = "/srv";

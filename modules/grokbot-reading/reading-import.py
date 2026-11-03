@@ -1,4 +1,4 @@
-"""Add grokbot's reading suggestions to the personal-app reading list.
+"""Pass grokbot's reading suggestions to personal-app for the user to vet.
 
 Usage: reading-import SUGGESTIONS_DIR STATE_DIR API_URL
 
@@ -7,8 +7,9 @@ grokbot writes SUGGESTIONS_DIR/YYYY-MM-DD.json:
 
 Everything in those files is untrusted. This only takes https URLs and a short
 plain-text note, at most MAX_PER_FILE per file, and hands them to
-personal-app, which fetches each page itself. No title, HTML or other fields
-are passed on. Each file is handled once (names go in STATE_DIR/done); a file
+personal-app's /api/suggestions. Nothing gets fetched there: the user sees
+the URL as text and decides, and only an accepted one is fetched. No title,
+HTML or other fields are passed on. Each file is handled once (names go in STATE_DIR/done); a file
 that fails validation is skipped whole and logged. If personal-app can't be
 reached, the file is tried again on the next run (re-adding a URL is a no-op).
 """
