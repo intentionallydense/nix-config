@@ -1,11 +1,11 @@
 # forecasts: Fatebook-style UI for logging predictions next to model forecasts
 # (code and data in ~/projects/forecasting; web/app.py).
 #
-# Served at https://forecasts.intentiondense.net, a tailnet-only vhost in
-# modules/tailnet-https. There's no app login: the tailnet is the auth boundary,
+# Served at https://app.intentiondense.net/forecasts/, a path on the tailnet-only
+# app. vhost in modules/tailnet-https. There's no app login: the tailnet is the auth boundary,
 # and the server refuses cross-site form posts.
 #
-# DNS: forecasts A/AAAA -> tin's tailnet addresses (same as board./photos.).
+# DNS: none of its own (it rides on app.).
 #
 # Used by: tin.
 { pkgs, username, ... }:
@@ -21,7 +21,7 @@ in
     serviceConfig = {
       Type = "simple";
       User = username;
-      ExecStart = "${pkgs.python3}/bin/python3 -I ${dir}/web/app.py --host 127.0.0.1 --port 8799";
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${dir}/web/app.py --host 127.0.0.1 --port 8799 --base /forecasts";
       Restart = "on-failure";
       RestartSec = 10;
       # /home is an empty tmpfs apart from the project (read-only) and the two

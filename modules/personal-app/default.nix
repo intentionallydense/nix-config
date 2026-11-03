@@ -18,7 +18,8 @@
 # modules/tailnet-https. There's no app login: the tailnet is the auth boundary,
 # and uploads need a custom header that cross-site forms can't send.
 #
-# DNS: app A/AAAA -> tin's tailnet addresses (same as board./forecasts.).
+# DNS: app A/AAAA -> tin's tailnet addresses (same as photos./music./books.).
+# Also hosts /board/, /forecasts/ and /shelf/ (appMounts in modules/tailnet-https).
 #
 # Used by: tin.
 { pkgs, username, ... }:

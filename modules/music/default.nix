@@ -235,7 +235,7 @@ in
   };
 
   # Navidrome (4533) and music-shelf (4534) bind 127.0.0.1 and are reached
-  # through nginx at music./shelf.intentiondense.net (tailnet-only, see
+  # through nginx at music.intentiondense.net and app.intentiondense.net/shelf/ (tailnet-only, see
   # modules/tailnet-https), so they stay unreachable even if the firewall changes.
   # (They bound 0.0.0.0 behind trustedInterfaces until 2026-11-03.)
 
