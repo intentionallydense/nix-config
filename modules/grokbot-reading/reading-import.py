@@ -2,18 +2,22 @@
 
 Usage: reading-import SUGGESTIONS_DIR STATE_DIR API_URL
 
-grokbot writes SUGGESTIONS_DIR/YYYY-MM-DD.json:
+grokbot writes SUGGESTIONS_DIR/<anything>.json, as many as it likes:
     {"articles": [{"url": "https://...", "why": "one line"}, ...]}
 
 Everything in those files is untrusted. This only takes https URLs and a short
-plain-text note, at most MAX_PER_FILE per file, and hands them to
-personal-app's /api/suggestions. Nothing gets fetched there: the user sees
-the URL as text and decides, and only an accepted one is fetched. No title,
-HTML or other fields are passed on. Each file is handled once (names go in STATE_DIR/done); a file
-that fails validation is skipped whole and logged. If personal-app can't be
-reached, the file is tried again on the next run (re-adding a URL is a no-op).
+plain-text note and hands them to personal-app's /api/suggestions. Nothing
+gets fetched there: the user sees the URL as text and decides, and only an
+accepted one is fetched. No title, HTML or other fields are passed on. There's
+no count limit (personal-app caps the queue at 5000); entries that don't
+validate are skipped one by one and logged.
+
+A file is handled again whenever its content changes (STATE_DIR/seen.json keeps a
+hash per file name); re-sending a URL is a no-op, and a dismissed one stays
+dismissed. If personal-app can't be reached, the file is retried next run.
 """
 
+import hashlib
 import json
 import re
 import sys
@@ -23,9 +27,8 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
-NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.json$")
-MAX_FILE = 64 * 1024
-MAX_PER_FILE = 10
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.json$")
+MAX_FILE = 1024 * 1024
 MAX_URL = 2000
 MAX_WHY = 300
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  ​-‏‪-‮⁦-⁩]")
@@ -46,15 +49,21 @@ def clean_why(why) -> str:
     return " ".join(CONTROL.sub(" ", why).split())[:MAX_WHY]
 
 
-def parse(path: Path) -> list[dict]:
-    data = path.read_bytes()
+def parse(name: str, data: bytes) -> list[dict]:
     if len(data) > MAX_FILE:
         raise ValueError("file too large")
     items = json.loads(data).get("articles")
-    if not isinstance(items, list) or len(items) > MAX_PER_FILE:
-        raise ValueError(f"need an articles list of at most {MAX_PER_FILE}")
-    return [{"url": clean_url(i.get("url")), "note": clean_why(i.get("why"))}
-            for i in items if isinstance(i, dict)]
+    if not isinstance(items, list):
+        raise ValueError("need an articles list")
+    out = []
+    for n, i in enumerate(items):
+        try:
+            if not isinstance(i, dict):
+                raise ValueError("not an object")
+            out.append({"url": clean_url(i.get("url")), "note": clean_why(i.get("why"))})
+        except ValueError as e:
+            print(f"reading-import: {name}: skipping entry {n}: {e}", flush=True)
+    return out
 
 
 def post(api: str, item: dict) -> int:
@@ -67,16 +76,24 @@ def post(api: str, item: dict) -> int:
 
 def main() -> None:
     src, state, api = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
-    done_file = state / "done"
-    done = set(done_file.read_text().split()) if done_file.exists() else set()
+    done_file = state / "seen.json"  # name -> sha256 of the content last handled
+    done = json.loads(done_file.read_text()) if done_file.exists() else {}
     for path in sorted(src.iterdir()):
-        if not NAME.match(path.name) or path.name in done or not path.is_file():
+        if not NAME.match(path.name) or not path.is_file():
             continue
         if time.time() - path.stat().st_mtime < 120:  # grokbot may still be writing it
             continue
         try:
-            items = parse(path)
-        except (OSError, ValueError, AttributeError) as e:
+            data = path.read_bytes()[:MAX_FILE + 1]
+        except OSError as e:
+            print(f"reading-import: can't read {path.name}: {e}", flush=True)
+            continue
+        digest = hashlib.sha256(data).hexdigest()
+        if done.get(path.name) == digest:
+            continue
+        try:
+            items = parse(path.name, data)
+        except (ValueError, AttributeError) as e:
             print(f"reading-import: skipping {path.name}: {e}", flush=True)
         else:
             retry = False
@@ -92,8 +109,8 @@ def main() -> None:
                     break
             if retry:
                 continue
-        done.add(path.name)
-        done_file.write_text("\n".join(sorted(done)) + "\n")
+        done[path.name] = digest
+        done_file.write_text(json.dumps(done, indent=1) + "\n")
 
 
 if __name__ == "__main__":

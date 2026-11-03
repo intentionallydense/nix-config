@@ -7,11 +7,11 @@
 # Out (reading-export, hourly): /srv/grokbot/share/reading-list/, read-only
 #   for grokbot. Metadata plus extracted text for the user's own saves; audio,
 #   source HTML and playback positions stay on tin.
-# In (reading-import, every 15 min): grokbot writes
-#   /srv/grokbot/share/reading-suggestions/YYYY-MM-DD.json. The importer is a
+# In (reading-import, every 15 min): grokbot writes any number of *.json files
+#   to /srv/grokbot/share/reading-suggestions/. The importer is a
 #   DynamicUser that sees only that directory and may only connect to
-#   localhost. It takes https URLs plus a one-line note (at most 10 per file)
-#   and POSTs them to personal-app's /api/suggestions. Nothing is fetched
+#   localhost. It takes https URLs plus a one-line note (no count limit: the
+#   user vets each one) and POSTs them to personal-app's /api/suggestions. Nothing is fetched
 #   then: the reading page's Suggested tab shows each URL as plain text, and
 #   tin fetches a page only once the user taps Add (it then becomes an
 #   ordinary article with via = "grokbot").
@@ -50,17 +50,21 @@ let
 
     ## Adding to the list
 
-    Write `../reading-suggestions/YYYY-MM-DD.json` (today's date, one file a
-    day; write it in one go, as tin skips files changed in the last two
-    minutes and reads each file name once):
+    Write any number of `.json` files into `../reading-suggestions/`
+    (names: letters, digits, `.`, `_`, `-`; e.g. `2026-11-04.json`), each
+    up to 1 MB:
 
         {"articles": [{"url": "https://…", "why": "one line on why"}]}
 
-    At most 10 articles, https only, host names in plain ASCII, `why` up to
-    300 characters of plain text. Other fields are ignored. A file that
-    doesn't match is skipped whole. The user sees each URL as text with your
-    `why`, and adds or dismisses it; tin only fetches the ones added. A link
-    that was dismissed stays dismissed if you suggest it again.
+    https only, host names in plain ASCII, `why` up to 300 characters of
+    plain text; other fields are ignored, and entries that don't fit are
+    skipped one by one. tin checks every 15 minutes, skips files changed in
+    the last two minutes (so write each in one go), and reads a file again
+    whenever its content changes. Sending a link twice does nothing.
+
+    The user sees each URL as text with your `why`, and adds or dismisses
+    it; tin only fetches the ones added. A dismissed link stays dismissed if
+    you suggest it again. `suggestions.json` here shows what became of each.
   '';
 
   exportScript = pkgs.writers.writePython3 "reading-export"
