@@ -35,6 +35,9 @@ let
     "r2_secret_access_key"
     "urlquery_api_key"
     "urlscan_api_key"
+    # Vast.ai GPU rentals (modules/vastai). Worst case: spend the account's
+    # credit, or destroy rented boxes and their data. Can't reach tin.
+    "vastai_api_key"
   ];
 
   secretsFile = config.sops.defaultSopsFile;
