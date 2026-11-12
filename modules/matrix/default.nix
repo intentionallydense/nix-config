@@ -43,34 +43,6 @@
   # Drop this when mautrix finishes the vodozemac migration.
   nixpkgs.config.permittedInsecurePackages = [ "olm-3.2.16" ];
 
-  # Pillow 13.0.0 for Synapse only: 12.3.0 has critical JPEG/FPX heap
-  # overflows (GHSA-8g5g-8vmr-9782, GHSA-5x8w-8jj5-q52h, GHSA-v9pv-5gc8-w2m6;
-  # no 12.x backport), and Synapse thumbnails whatever media the Signal bridge
-  # carries in. Same bump as nixpkgs PR 575689, which is on staging (2026-10-25).
-  # Drop this once python3Packages.pillow is >= 13.0.0 on our pin.
-  nixpkgs.overlays = [
-    (_: prev: {
-      matrix-synapse-unwrapped = prev.matrix-synapse-unwrapped.override {
-        python3Packages =
-          let
-            python = prev.python3.override {
-              self = python;
-              packageOverrides = _: pyPrev: {
-                pillow = pyPrev.pillow.overridePythonAttrs (old: {
-                  version = "13.0.0";
-                  src = old.src.override {
-                    tag = "13.0.0";
-                    hash = "sha256-7FHwvgfT40qiHmvcJFZN/FlOECE0YiqOLBEYCMugk+4=";
-                  };
-                });
-              };
-            };
-          in
-          python.pkgs;
-      };
-    })
-  ];
-
   # ===========================================================================
   # Synapse — the homeserver. Client API only, loopback; nginx fronts it.
   # ===========================================================================

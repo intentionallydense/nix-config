@@ -7,7 +7,7 @@
   description = "NixOS configuration for tin (Hetzner VPS) and silicon (home backup box)";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
     sops-nix = {
       url = "github:Mic92/sops-nix";
