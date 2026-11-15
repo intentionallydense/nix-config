@@ -38,6 +38,11 @@ let
     # fal.ai image/video/audio generation (~/shitposts). Worst case: spend
     # the account's credit.
     "FAL_KEY"
+    # Cookie file of a throwaway Google account, for yt-dlp YouTube
+    # downloads (~/shitposts). Not billing-only: worst case is losing or
+    # getting banned that throwaway account, which holds nothing else.
+    # Sylvia approved 2026-11-15.
+    "youtube_cookies"
     # Vast.ai GPU rentals (modules/vastai). Worst case: spend the account's
     # credit, or destroy rented boxes and their data. Can't reach tin.
     "vastai_api_key"
