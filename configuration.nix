@@ -36,6 +36,7 @@
     ./modules/docker-rootless
     ./modules/immich-storage
     ./modules/vastai
+    ./modules/cli-tools
   ];
 
   networking.hostName = hostname;

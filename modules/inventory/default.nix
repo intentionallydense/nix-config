@@ -51,6 +51,10 @@ let
     { pname = "ffmpeg-headless"; exposure = "local"; role = "media transcoding (parses untrusted files)"; }
     { pname = "imagemagick"; exposure = "local"; role = "image processing (parses untrusted files)"; }
     { pname = "libwebp"; exposure = "local"; role = "image decoding (parses untrusted files)"; }
+    { pname = "yt-dlp"; exposure = "outbound"; role = "video downloader (fetches and parses untrusted sites)"; }
+    { pname = "gallery-dl"; exposure = "outbound"; role = "image downloader (fetches and parses untrusted sites)"; }
+    { pname = "exiftool"; exposure = "local"; role = "metadata reader (parses untrusted files)"; }
+    { pname = "chromium"; exposure = "outbound"; role = "headless browser for agents (renders untrusted pages)"; }
   ];
 
   # Services written for tin itself; nothing upstream to compare against.
