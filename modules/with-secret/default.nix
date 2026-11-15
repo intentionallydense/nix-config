@@ -35,6 +35,9 @@ let
     "r2_secret_access_key"
     "urlquery_api_key"
     "urlscan_api_key"
+    # fal.ai image/video/audio generation (~/shitposts). Worst case: spend
+    # the account's credit.
+    "FAL_KEY"
     # Vast.ai GPU rentals (modules/vastai). Worst case: spend the account's
     # credit, or destroy rented boxes and their data. Can't reach tin.
     "vastai_api_key"
