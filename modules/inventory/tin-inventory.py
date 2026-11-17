@@ -49,16 +49,30 @@ def parse_store_name(name):
 
 
 def closure_packages():
-    roots = ["/run/current-system"]
+    """{pname: {version: set of sources}}; a source is "system" or "profile".
+
+    The user's nix profile is not updated by a system rebuild, so anything
+    that is only there stays at whatever version it was installed with.
+    """
+    roots = [("system", "/run/current-system")]
     if (HOME / ".nix-profile").exists():
-        roots.append(str(HOME / ".nix-profile"))
-    paths = run("nix-store", "--query", "--requisites", *roots).splitlines()
+        roots.append(("profile", str(HOME / ".nix-profile")))
     pkgs = {}
-    for p in paths:
-        parsed = parse_store_name(p.split("-", 1)[1] if "-" in p else p)
-        if parsed:
-            pkgs.setdefault(parsed[0], set()).add(parsed[1])
+    for source, root in roots:
+        for p in run("nix-store", "--query", "--requisites", root).splitlines():
+            parsed = parse_store_name(p.split("-", 1)[1] if "-" in p else p)
+            if parsed:
+                pkgs.setdefault(parsed[0], {}).setdefault(parsed[1], set()).add(source)
     return pkgs
+
+
+def key_versions(pkgs, item):
+    """Versions for a key entry: its pname, or every pname matching `match`."""
+    if "match" in item:
+        names = [n for n in pkgs if re.search(item["match"], n)]
+    else:
+        names = [item["pname"]]
+    return sorted({v for n in names for v in pkgs.get(n, {})})
 
 
 def outside_nix():
@@ -122,7 +136,7 @@ def main():
         "|---|---|---|---|",
     ]
     for item in config["key"]:
-        versions = ", ".join(sorted(pkgs.get(item["pname"], []))) or "not found"
+        versions = ", ".join(key_versions(pkgs, item)) or "not found"
         lines.append(
             f"| {item['pname']} | {versions} | {item['exposure']} | {item['role']} |"
         )
@@ -144,8 +158,10 @@ def main():
         "",
     ]
 
-    tsv = ["package\tversions"]
-    tsv += [f"{p}\t{', '.join(sorted(v))}" for p, v in sorted(pkgs.items())]
+    tsv = ["package\tversions\tprofile-only versions"]
+    for p, versions in sorted(pkgs.items()):
+        profile_only = sorted(v for v, src in versions.items() if src == {"profile"})
+        tsv.append(f"{p}\t{', '.join(sorted(versions))}\t{', '.join(profile_only)}")
 
     write_atomic(out / "README.md", config["readme"])
     write_atomic(out / "tin.md", "\n".join(lines))

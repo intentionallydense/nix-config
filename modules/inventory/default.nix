@@ -53,7 +53,8 @@ let
     { pname = "libwebp"; exposure = "local"; role = "image decoding (parses untrusted files)"; }
     { pname = "yt-dlp"; exposure = "outbound"; role = "video downloader (fetches and parses untrusted sites)"; }
     { pname = "gallery-dl"; exposure = "outbound"; role = "image downloader (fetches and parses untrusted sites)"; }
-    { pname = "exiftool"; exposure = "local"; role = "metadata reader (parses untrusted files)"; }
+    # nixpkgs names it perl5.x.y-Image-ExifTool; `match` is a regex on the store name.
+    { pname = "exiftool"; match = "^perl[0-9.]+-Image-ExifTool$"; exposure = "local"; role = "metadata reader (parses untrusted files)"; }
     { pname = "chromium"; exposure = "outbound"; role = "headless browser for agents (renders untrusted pages)"; }
   ];
 
@@ -69,8 +70,12 @@ let
       key software with versions and network exposure, tools installed
       outside Nix, and tin's own code.
     - `tin-packages.tsv`: every package in tin's running system and the
-      user's nix profile, as `package<TAB>versions`. A package can appear in
-      more than one version; all of them are installed.
+      user's nix profile, as `package<TAB>versions<TAB>profile-only versions`.
+      A package can appear in more than one version; all of them are
+      installed. The third column lists versions that exist only in the
+      user's nix profile: a system update (a new nixpkgs revision) does not
+      touch those, they need `nix profile upgrade` or removal. It is usually
+      empty.
 
     Exposure: `internet` is reachable from the public internet, `tailnet`
     only over Tailscale, `outbound` connects out but accepts nothing,
