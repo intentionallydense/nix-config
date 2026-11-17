@@ -37,6 +37,7 @@
     ./modules/immich-storage
     ./modules/vastai
     ./modules/cli-tools
+    ./modules/audiostat
   ];
 
   networking.hostName = hostname;
