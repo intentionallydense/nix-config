@@ -9,7 +9,8 @@
 #     `systemctl --failed` and get swept up here with no per-unit hooks.
 #     Also memory/swap pressure (/proc/meminfo).
 #   - ntfy daily digest (tin-update-check): low-urgency nags — pending reboot
-#     (booted kernel/initrd != current) and the age of the deployed nixpkgs pin.
+#     (booted kernel/initrd != current), the age of the deployed nixpkgs pin,
+#     and open findings a flake bump would fix (from modules/update-status).
 #     Sends nothing when there is nothing to report.
 #   - healthchecks.io (ping FROM tin, alert from outside): the checker pings a
 #     heartbeat URL every run. If tin dies, loses network, or the timer stops
@@ -168,6 +169,18 @@ let
       age_days="$(( (now - pinned) / 86400 ))"
       if [ "$age_days" -gt ${toString nixpkgsMaxAgeDays} ]; then
         items+=("nixpkgs pin ${nixpkgsRev} is $age_days days old (> ${toString nixpkgsMaxAgeDays}): nix flake update + rebuild")
+      fi
+    fi
+
+    # --- open findings a flake bump would fix (modules/update-status) ---
+    # That service parses outside data, so take one small number from it and
+    # nothing else, and only if it is fresh.
+    count_file=/srv/grokbot/share/status/bump-fixes-count
+    if [ -f "$count_file" ] && [ ! -L "$count_file" ] \
+       && [ "$(( now - $(stat -c %Y "$count_file") ))" -lt 172800 ]; then
+      n="$(head -c 8 "$count_file" | tr -d '\n')"
+      if [[ "$n" =~ ^[0-9]{1,4}$ ]] && [ "$n" -gt 0 ]; then
+        items+=("a flake bump would fix $n open security finding(s): see /srv/grokbot/share/status/summary.md")
       fi
     fi
 

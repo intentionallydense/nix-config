@@ -27,6 +27,7 @@
     ./modules/with-secret
     ./modules/grokbot-share
     ./modules/inventory
+    ./modules/update-status
     ./modules/grokbot-reading
     ./modules/tailscale-sandbox
     ./modules/nix-ld
