@@ -40,6 +40,7 @@ MAX_CHANNEL_ENTRIES = 2_000_000
 MAX_FILE = 1024 * 1024
 MAX_ROWS_PER_FILE = 500
 MAX_LEDGER_ROWS = 5000
+CACHE_FORMAT = 2  # raise when parse_channel changes, so old caches are redone
 SETTLE_SECONDS = 120  # skip findings files still being written
 
 # Same rule as tin-inventory.py, so both sides parse store names alike.
@@ -184,17 +185,35 @@ def fetch(url, limit):
     return data
 
 
+def channel_name(attr, pkg):
+    """(pname, version) for one channel entry, in the inventory's naming.
+
+    The entry's own `version` field says where the name splits; guessing from
+    the name alone reads python3.14-10der-awtrix-0.3.21 as python3.14 at
+    version 10der-awtrix-0.3.21. texlivePackages is skipped: its bare names
+    (gmp, zip, ...) are different software from tin's packages of that name.
+    """
+    name, version = pkg.get("name"), pkg.get("version")
+    if not isinstance(name, str) or attr.startswith("texlivePackages."):
+        return None
+    if isinstance(version, str) and version and name.endswith("-" + version):
+        pname = name[: -len(version) - 1]
+        if version[0].isdigit() and pname:
+            return pname, base_version(version)
+        return None
+    return parse_store_name(name)
+
+
 def parse_channel(br_path, wanted):
     """{pname: [versions]} for the wanted store names, streamed (the JSON is
     about 400 MB unpacked, so it is never held in memory)."""
     found = {}
     proc = subprocess.Popen(["brotli", "-dc", str(br_path)], stdout=subprocess.PIPE)
     try:
-        for n, (_attr, pkg) in enumerate(ijson.kvitems(proc.stdout, "packages")):
+        for n, (attr, pkg) in enumerate(ijson.kvitems(proc.stdout, "packages")):
             if n > MAX_CHANNEL_ENTRIES:
                 raise OSError("channel package list is implausibly long")
-            name = pkg.get("name") if isinstance(pkg, dict) else None
-            parsed = parse_store_name(name) if isinstance(name, str) else None
+            parsed = channel_name(attr, pkg) if isinstance(pkg, dict) else None
             if parsed and parsed[0] in wanted and len(parsed[1]) <= 80:
                 found.setdefault(parsed[0], set()).add(parsed[1])
     finally:
@@ -217,7 +236,8 @@ def channel_state(state_dir, wanted, offline):
             if not re.fullmatch(r"[0-9a-f]{40}", rev):
                 raise OSError("channel git-revision is not a commit hash")
             br = None
-        if cache and cache["revision"] == rev and set(cache["wanted"]) >= set(wanted):
+        if (cache and cache.get("format") == CACHE_FORMAT and cache["revision"] == rev
+                and set(cache["wanted"]) >= set(wanted)):
             return cache, ""
         if br is None:
             br = state_dir / "packages.json.br"
@@ -227,6 +247,7 @@ def channel_state(state_dir, wanted, offline):
             if fetch(f"{CHANNEL}/git-revision", 100).decode().strip() != rev:
                 raise OSError("channel head moved during the download")
         data = {
+            "format": CACHE_FORMAT,
             "revision": rev,
             "fetched": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
             "wanted": sorted(wanted),
