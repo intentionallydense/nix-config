@@ -39,6 +39,7 @@
     ./modules/vastai
     ./modules/cli-tools
     ./modules/audiostat
+    ./modules/antimony-dev
   ];
 
   networking.hostName = hostname;
