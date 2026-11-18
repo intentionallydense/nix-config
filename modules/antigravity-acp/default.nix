@@ -2,8 +2,8 @@
 # "Antigravity" provider drives (Gemini models, Google-account sign-in).
 #
 # T3 can download this itself into ~/.t3, but that copy lives outside Nix.
-# Packaged here instead, with the same zip and sha256 T3 pins (T3 0.1.6 pins
-# 1.4.1). On iodide's PATH, T3 finds `agy_acp_server.par` and checks for its
+# Packaged here instead, with the same zip and sha256 T3 pins (T3 0.1.9 pins
+# 1.4.5). On iodide's PATH, T3 finds `agy_acp_server.par` and checks for its
 # `localharness_external` sibling, so both go in bin/.
 #
 # The .par is a ~930 MB self-extracting Python bundle (zip appended to an ELF)
@@ -22,10 +22,10 @@
 let
   agy-acp-server = pkgs.stdenvNoCC.mkDerivation rec {
     pname = "agy-acp-server";
-    version = "1.4.1";
+    version = "1.4.5";
     src = pkgs.fetchurl {
       url = "https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-${version}-linux-x86_64.zip";
-      hash = "sha256-LjcBLOsqXH/HMJtuZZYjT7Y37jxipRmfZdTL53eHE4Q=";
+      hash = "sha256-kjkjoNfcgHP2bMb3hkejEH46fuK34aJN+LOSe1GIATs=";
     };
     nativeBuildInputs = [
       pkgs.unzip
