@@ -1,4 +1,4 @@
-# Real HTTPS names for the tailnet services: photos./music./books./app./antimony.
+# Real HTTPS names for the tailnet services: photos./music./books./app.
 # intentiondense.net, plus app.intentiondense.net/{board,forecasts,shelf}/ (appMounts).
 # Public DNS points these names at tin's TAILNET addresses
 # (100.65.236.26 / fd7a:115c:a1e0::635:ec1b), so they only resolve to something
@@ -53,18 +53,6 @@ let
       port = 8084; # Calibre-Web (modules/books)
       extra = ''
         client_max_body_size 500M; # ebook uploads from the web UI
-      '';
-    };
-    # Dev server of the T3 Code fork (~/projects/antimony, started by hand
-    # with ./tin-dev; not a service, so this name answers 502 when it is down).
-    # Vite binds "localhost", which is ::1 on tin, hence the host override.
-    antimony = {
-      port = 5733;
-      host = "localhost";
-      websockets = true;
-      extra = ''
-        client_max_body_size 200M; # attachments
-        proxy_read_timeout 3600s; # long-lived app and HMR sockets
       '';
     };
   };
