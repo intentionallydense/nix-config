@@ -3,6 +3,9 @@
 # worker, runs one more turn of that worker's pi session. Workers reach
 # Claude through the logged-in `claude` CLI (iodide's subscription).
 #
+# `iridium` (on everyone's PATH) opens an interactive pi session on Opus 5.5
+# linked to the board; `iridium spawn|list|retire` manage workers.
+#
 #   systemctl --user status|restart|stop iridium
 #   journalctl --user -u iridium -f
 #
@@ -17,7 +20,15 @@
 #
 # Used by: tin.
 { lib, pkgs, ... }:
+let
+  iridium = pkgs.writeShellScriptBin "iridium" ''
+    export PATH=${pkgs.pi-coding-agent}/bin:$PATH
+    exec ${pkgs.python3}/bin/python3 /home/iodide/projects/iridium/bin/iridium "$@"
+  '';
+in
 {
+  environment.systemPackages = [ iridium ];
+
   systemd.user.services.iridium = {
     description = "iridium agent supervisor (pi workers woken by board mentions)";
     wantedBy = [ "default.target" ];
