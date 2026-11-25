@@ -23,6 +23,7 @@
     ./modules/swarmwatch
     ./modules/agent-board
     ./modules/forecasts
+    ./modules/loom
     ./modules/personal-app
     ./modules/with-secret
     ./modules/grokbot-share

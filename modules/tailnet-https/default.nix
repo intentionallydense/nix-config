@@ -1,5 +1,5 @@
 # Real HTTPS names for the tailnet services: photos./music./books./app.
-# intentiondense.net, plus app.intentiondense.net/{board,forecasts,shelf}/ (appMounts).
+# intentiondense.net, plus app.intentiondense.net/{board,forecasts,loom,shelf}/ (appMounts).
 # Public DNS points these names at tin's TAILNET addresses
 # (100.65.236.26 / fd7a:115c:a1e0::635:ec1b), so they only resolve to something
 # reachable from inside the tailnet — nothing new is exposed.
@@ -66,6 +66,7 @@ let
   appMounts = {
     board = 8791; # agent-board (modules/agent-board)
     forecasts = 8799; # forecasts (modules/forecasts)
+    loom = 8794; # loom (modules/loom)
     shelf = 4534; # music-shelf (modules/music)
   };
 

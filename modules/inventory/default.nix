@@ -59,7 +59,7 @@ let
   ];
 
   # Services written for tin itself; nothing upstream to compare against.
-  local = [ "agent-board" "forecasts" "personal-app" "music-shelf" "swarmwatch" "slskd-watchdog" ];
+  local = [ "agent-board" "forecasts" "loom" "personal-app" "music-shelf" "swarmwatch" "slskd-watchdog" ];
 
   readme = ''
     # tin inventory
