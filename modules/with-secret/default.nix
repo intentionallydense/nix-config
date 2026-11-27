@@ -46,6 +46,11 @@ let
     # Vast.ai GPU rentals (modules/vastai). Worst case: spend the account's
     # credit, or destroy rented boxes and their data. Can't reach tin.
     "vastai_api_key"
+    # Google Colab compute (modules/colab): OAuth refresh token for Sylvia's
+    # AI Ultra account, cut down to the colaboratory scope (no cloud-platform,
+    # no Drive). Worst case: spend the month's Colab compute units, or stop
+    # running Colab sessions. Sylvia approved 2026-11-27.
+    "colab_oauth_token"
   ];
 
   secretsFile = config.sops.defaultSopsFile;
