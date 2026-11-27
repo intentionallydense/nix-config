@@ -38,6 +38,7 @@
     ./modules/docker-rootless
     ./modules/immich-storage
     ./modules/vastai
+    ./modules/colab
     ./modules/cli-tools
     ./modules/audiostat
     ./modules/iridium

@@ -91,6 +91,25 @@ let
     '';
   };
 
+  # Set one key from stdin (raw text, or JSON with --json), for tools that
+  # mint a credential and pipe it straight in: `minter | secrets-set NAME`.
+  # Admin account only, like secrets-edit.
+  secrets-set = pkgs.writeShellApplication {
+    name = "secrets-set";
+    runtimeInputs = [ pkgs.jq ];
+    text = ''
+      usage() { echo "usage: producer | secrets-set [--json] NAME" >&2; exit 64; }
+      json=0
+      [[ ''${1:-} == --json ]] && { json=1; shift; }
+      [[ $# -eq 1 && $1 =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || usage
+      [[ ! -t 0 ]] || { echo "secrets-set: pipe the value in on stdin" >&2; exit 64; }
+      encode() { if ((json)); then cat; else jq -Rs .; fi; }
+      encode | /run/wrappers/bin/sudo env SOPS_AGE_KEY_CMD=${hostAgeKey} \
+        ${pkgs.sops}/bin/sops set --value-stdin \
+        /home/${username}/nix-config/secrets/secrets.yaml "[\"$1\"]"
+    '';
+  };
+
   secrets-edit = pkgs.writeShellApplication {
     name = "secrets-edit";
     text = ''
@@ -100,7 +119,7 @@ let
   };
 in
 {
-  environment.systemPackages = [ with-secret secrets-edit ];
+  environment.systemPackages = [ with-secret secrets-edit secrets-set ];
 
   security.sudo.extraRules = [
     {
