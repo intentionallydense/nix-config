@@ -79,8 +79,17 @@ in
       Type = "simple";
       RuntimeDirectory = "wireproxy-mullvad";
       ExecStart = launcher;
-      Restart = "on-failure";
+      Restart = "always";
       RestartSec = 5;
+      # wireproxy 1.1.3 grew to ~2.9 GB (mostly swap) over 11 days up,
+      # 2026-11-27. Not diagnosed; contained instead: at the cap the kernel
+      # kills it and systemd starts it again 5 s later.
+      MemoryMax = "512M";
+      MemorySwapMax = 0;
+      # slskd doesn't reliably log back in after the tunnel bounces (see
+      # above), so bring it back with every start. No-op at boot, when slskd
+      # isn't running yet. "-": a failure here must not fail the tunnel.
+      ExecStartPost = "-${pkgs.systemd}/bin/systemctl try-restart --no-block slskd.service";
       # Runs as root (to read the sops secret); locked down otherwise.
       NoNewPrivileges = true;
       ProtectSystem = "strict";
