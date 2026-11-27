@@ -190,7 +190,7 @@ let
       echo "Signing in for Colab (scopes: openid, email, profile, colaboratory)." >&2
       echo "Use the Google account that holds the AI Ultra compute units." >&2
       /run/wrappers/bin/sudo -v
-      ${py.python.withPackages (_: [ colab-cli ])}/bin/python3 -I ${mintToken} \
+      ${py.python.withPackages (_: [ (py.toPythonModule colab-cli) ])}/bin/python3 -I ${mintToken} \
         | secrets-set colab_oauth_token
       echo "Saved colab_oauth_token. Ask the iodide session to commit secrets.yaml, then rebuild." >&2
     '';

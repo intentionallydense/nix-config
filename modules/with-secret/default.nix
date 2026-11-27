@@ -103,8 +103,11 @@ let
       [[ ''${1:-} == --json ]] && { json=1; shift; }
       [[ $# -eq 1 && $1 =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || usage
       [[ ! -t 0 ]] || { echo "secrets-set: pipe the value in on stdin" >&2; exit 64; }
+      # Refuse an empty value: a producer that failed shouldn't blank the key.
+      val=$(cat)
+      [[ -n $val ]] || { echo "secrets-set: empty input, $1 left unchanged" >&2; exit 1; }
       encode() { if ((json)); then cat; else jq -Rs .; fi; }
-      encode | /run/wrappers/bin/sudo env SOPS_AGE_KEY_CMD=${hostAgeKey} \
+      printf '%s' "$val" | encode | /run/wrappers/bin/sudo env SOPS_AGE_KEY_CMD=${hostAgeKey} \
         ${pkgs.sops}/bin/sops set --value-stdin \
         /home/${username}/nix-config/secrets/secrets.yaml "[\"$1\"]"
     '';
