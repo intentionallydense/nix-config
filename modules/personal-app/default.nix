@@ -32,6 +32,12 @@ let
     export XDG_CACHE_HOME=/tmp/cache
     exec ${ttsPython}/bin/python3 -I ${dir}/server/tts.py "$@"
   '';
+  # Push notifications (server/push.py): APNs needs HTTP/2 and ES256 JWTs, which
+  # the stdlib can't do, so sends go through this helper's own python.
+  apnsPython = pkgs.python3.withPackages (ps: [ ps.httpx ps.h2 ps.pyjwt ps.cryptography ]);
+  apns = pkgs.writeShellScriptBin "personal-app-apns" ''
+    exec ${apnsPython}/bin/python3 -I ${dir}/server/apns_send.py "$@"
+  '';
 in
 {
   # Must exist before the service starts: BindPaths is set up first.
@@ -59,7 +65,7 @@ in
     description = "personal-app backend (voice notes, reading list, health, mini-apps)";
     after = [ "network.target" ];
     wantedBy = [ "multi-user.target" ];
-    path = [ pkgs.ffmpeg-headless pkgs.whisper-cpp pkgs.python3Packages.trafilatura tts ];
+    path = [ pkgs.ffmpeg-headless pkgs.whisper-cpp pkgs.python3Packages.trafilatura tts apns ];
     environment.PYTHONUNBUFFERED = "1";
     serviceConfig = {
       Type = "simple";
