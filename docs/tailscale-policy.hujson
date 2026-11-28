@@ -1,35 +1,47 @@
 // Tailnet access policy (paste into Tailscale admin → Access controls → JSON
 // editor). Kept here for history; the admin console copy is the live one.
 //
-// Groups (2026-10-23):
+// Groups (2026-11-28):
 //   personal (untagged, owned by you): germanium, silly — full access
-//   tag:server: tin, silicon — reach each other and the lab
+//   tag:server: tin — reaches the lab and the agent box
+//   tag:agent:  hel-agent (Hetzner arm64, persistent Claude Code agent) — no
+//               outbound access to anything; reachable from your own devices,
+//               and from tin on ssh + T3 (3773) only
 //   tag:lab:    grokbot, halo, spark-5bb2 — no inbound access to anything,
 //               except grokbot -> tin:2222 (SFTP-only share, modules/grokbot-share)
 // Nodes shared in from other tailnets can't start connections into this one
 // under Tailscale's sharing model.
+//
+// hel-agent must be tagged: an untagged node you own counts as
+// autogroup:member and would get the "everything" grant below as a source.
+//
+// 2026-11-28: silicon retired and removed from the tailnet.
 //
 // Replaced the stock default, which allowed everything and enabled Funnel
 // (public exposure through Tailscale) for every member device. Nothing used
 // Funnel, so it's gone.
 {
 	"hosts": {
-		"tin":     "100.65.236.26",
-		"grokbot": "100.119.53.29",
+		"tin":       "100.65.236.26",
+		"grokbot":   "100.119.53.29",
+		"hel-agent": "100.117.80.38",
 	},
 
 	"tagOwners": {
 		"tag:server": ["autogroup:admin"],
 		"tag:lab":    ["autogroup:admin"],
+		"tag:agent":  ["autogroup:admin"],
 	},
 
 	"grants": [
 		// Your own untagged devices: everything.
 		{"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"]},
-		// tin <-> silicon (deploys, backups), and servers -> lab boxes.
-		{"src": ["tag:server"], "dst": ["tag:server", "tag:lab"], "ip": ["*"]},
-		// tag:lab has no grant, so lab devices can't open connections to anything,
-		// except this one: grokbot's SFTP-only share on tin.
+		// tin -> lab boxes.
+		{"src": ["tag:server"], "dst": ["tag:lab"], "ip": ["*"]},
+		// tin -> the agent box: ssh and the T3 Code server only.
+		{"src": ["tin"], "dst": ["hel-agent"], "ip": ["tcp:22", "tcp:3773"]},
+		// tag:lab and tag:agent have no grant as a source, so they can't open
+		// connections to anything, except this one: grokbot's SFTP-only share on tin.
 		{"src": ["grokbot"], "dst": ["tin"], "ip": ["tcp:2222"]},
 	],
 
@@ -41,14 +53,16 @@
 			"dst":    ["autogroup:self"],
 			"users":  ["autogroup:nonroot", "root"],
 		},
-		// No rule for tag:server: tin and silicon both run with --ssh=false
-		// (since 2026-10-23), so plain sshd and its keys handle logins there.
+		// No rule for tag:server or tag:agent: tin and hel-agent run with
+		// --ssh=false, so plain sshd and its keys handle logins there.
 	],
 
 	// The console refuses to save a policy that breaks these.
 	"tests": [
-		{"src": "tag:lab", "deny": ["tag:server:22", "tag:server:443", "tag:server:2283", "tag:server:3773"]},
-		{"src": "tag:server", "accept": ["tag:server:22", "tag:lab:22"]},
-		{"src": "100.119.53.29", "accept": ["100.65.236.26:2222"], "deny": ["100.65.236.26:22", "100.65.236.26:443", "100.121.110.19:22"]},
+		{"src": "tag:lab", "deny": ["tag:server:22", "tag:server:443", "tag:server:2283", "tag:server:3773", "tag:agent:22", "tag:agent:3773"]},
+		{"src": "tag:server", "accept": ["tag:lab:22"]},
+		{"src": "100.65.236.26", "accept": ["100.117.80.38:22", "100.117.80.38:3773"], "deny": ["100.117.80.38:443"]},
+		{"src": "100.117.80.38", "deny": ["100.65.236.26:22", "100.65.236.26:443", "100.65.236.26:2222", "100.65.236.26:3773", "100.99.183.97:22", "100.119.53.29:22"]},
+		{"src": "100.119.53.29", "accept": ["100.65.236.26:2222"], "deny": ["100.65.236.26:22", "100.65.236.26:443", "100.117.80.38:22"]},
 	],
 }
