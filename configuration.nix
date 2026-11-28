@@ -60,6 +60,8 @@
     openssh.authorizedKeys.keys = [
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEYGcVBpRE3t9VVEq8Mbq7wtf7YkbG4PaTYGzLSayPdk sylvia@germanium"
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE6c6oaNTcXTejsYTdxBegVyHUwfFz9XLOAYFMh3gfgO termius@silly"
+      # The agent box (hel-agent), for old experiment files; only from its tailnet IP.
+      "from=\"100.117.80.38\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAID8x+0qy2rNps5MTENrVaMbSgqzIpVzjy6PJZPLWmyh8 claude@hel-agent"
     ];
   };
   # No SSH keys for root (carbon's install/recovery key went with carbon,

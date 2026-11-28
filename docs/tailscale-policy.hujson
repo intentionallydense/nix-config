@@ -4,9 +4,10 @@
 // Groups (2026-11-28):
 //   personal (untagged, owned by you): germanium, silly — full access
 //   tag:server: tin — reaches the lab and the agent box
-//   tag:agent:  hel-agent (Hetzner arm64, persistent Claude Code agent) — no
-//               outbound access to anything; reachable from your own devices,
-//               and from tin on ssh + T3 (3773) only
+//   tag:agent:  hel-agent (Hetzner arm64, persistent Claude Code agent) —
+//               reachable from your own devices, and from tin on ssh + T3
+//               (3773) only; its only outbound access is ssh to tin (as
+//               iodide, for old experiment files — iodide's call, 2026-11-28)
 //   tag:lab:    grokbot, halo, spark-5bb2 — no inbound access to anything,
 //               except grokbot -> tin:2222 (SFTP-only share, modules/grokbot-share)
 // Nodes shared in from other tailnets can't start connections into this one
@@ -40,7 +41,9 @@
 		{"src": ["tag:server"], "dst": ["tag:lab"], "ip": ["*"]},
 		// tin -> the agent box: ssh and the T3 Code server only.
 		{"src": ["tin"], "dst": ["hel-agent"], "ip": ["tcp:22", "tcp:3773"]},
-		// tag:lab and tag:agent have no grant as a source, so they can't open
+		// The agent box -> tin: ssh only.
+		{"src": ["hel-agent"], "dst": ["tin"], "ip": ["tcp:22"]},
+		// tag:lab has no grant as a source, so lab devices can't open
 		// connections to anything, except this one: grokbot's SFTP-only share on tin.
 		{"src": ["grokbot"], "dst": ["tin"], "ip": ["tcp:2222"]},
 	],
@@ -59,10 +62,36 @@
 
 	// The console refuses to save a policy that breaks these.
 	"tests": [
-		{"src": "tag:lab", "deny": ["tag:server:22", "tag:server:443", "tag:server:2283", "tag:server:3773", "tag:agent:22", "tag:agent:3773"]},
+		{"src": "tag:lab", "deny": [
+			"tag:server:22",
+			"tag:server:443",
+			"tag:server:2283",
+			"tag:server:3773",
+			"tag:agent:22",
+			"tag:agent:3773",
+		]},
 		{"src": "tag:server", "accept": ["tag:lab:22"]},
-		{"src": "100.65.236.26", "accept": ["100.117.80.38:22", "100.117.80.38:3773"], "deny": ["100.117.80.38:443"]},
-		{"src": "100.117.80.38", "deny": ["100.65.236.26:22", "100.65.236.26:443", "100.65.236.26:2222", "100.65.236.26:3773", "100.99.183.97:22", "100.119.53.29:22"]},
-		{"src": "100.119.53.29", "accept": ["100.65.236.26:2222"], "deny": ["100.65.236.26:22", "100.65.236.26:443", "100.117.80.38:22"]},
+		{
+			"src":    "100.65.236.26",
+			"accept": ["100.117.80.38:22", "100.117.80.38:3773"],
+			"deny":   ["100.117.80.38:443"],
+		},
+		{
+			"src":    "100.117.80.38",
+			"accept": ["100.65.236.26:22"],
+			"deny":   [
+				"100.65.236.26:443",
+				"100.65.236.26:2222",
+				"100.65.236.26:2283",
+				"100.65.236.26:3773",
+				"100.99.183.97:22",
+				"100.119.53.29:22",
+			],
+		},
+		{
+			"src":    "100.119.53.29",
+			"accept": ["100.65.236.26:2222"],
+			"deny":   ["100.65.236.26:22", "100.65.236.26:443", "100.117.80.38:22"],
+		},
 	],
 }
