@@ -17,8 +17,6 @@
 keys:
   # tin's HOST ssh key (root-only decrypt; what sops-nix uses at activation)
   - &tin_host age1um7zmrhwyfukppwvj079ur2nqjxlmcm94slzjs2jaa5jc3na2pgskqh3vs
-  # silicon's HOST ssh key. Only gets secrets/silicon.yaml, never tin's file.
-  - &silicon_host age1t049rz4vcvcpd2a2jr9q7kq3z7754zs7mfquhccxfuzhqz90jpdqwxm6r2
   # Offline break-glass recovery key (iodide's, generated off-box 2026-10-25;
   # private key is passphrase-protected and lives only in a password manager,
   # never on any host). This is the off-box recipient the restic recovery story
@@ -32,13 +30,10 @@ keys:
   # same day (H1): nothing on tin decrypts as the user — with-secret-root and
   # secrets-edit use tin's host key, agents reach billing-tier keys via
   # with-secret's NOPASSWD sudo → host key.
+  # Retired 2026-11-28: &silicon_host (silicon retired). It was only ever a
+  # recipient of secrets/silicon.yaml (deleted with it), never of tin's store,
+  # so nothing needed re-keying.
 creation_rules:
-  # First match wins, so silicon's rule must precede the catch-all.
-  - path_regex: secrets/silicon\.yaml$
-    key_groups:
-      - age:
-          - *silicon_host
-          - *offline_recovery
   - path_regex: secrets/.*\.yaml$
     key_groups:
       - age:
