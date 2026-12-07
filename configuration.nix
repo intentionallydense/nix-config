@@ -41,6 +41,7 @@
     ./modules/colab
     ./modules/cli-tools
     ./modules/audiostat
+    ./modules/moment-marker
     ./modules/iridium
   ];
 
