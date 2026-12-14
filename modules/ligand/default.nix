@@ -25,8 +25,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "98030b7b9d57cea34a19570067d03d28c23fd6bf";
-    hash = "sha256-JCp8z/1vkIHQa+X2rcwedbJ+VYbQRVamnnWGCloxkAI=";
+    rev = "40814133c0e51e92b597a7a9ca07b77deaca0684";
+    hash = "sha256-Jon5FCAlvf72Mkh4r3PmNIjfZV71ZMvXUjP6scbb89Y=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
@@ -108,4 +108,8 @@ in
       # It can't reach /var/lib/ligand (0700, owned by ligand).
     };
   };
+
+  # Large tool outputs are also saved here so agents can reopen them (grep/read) after they're elided from
+  # context. Pruned after 30 days; the full copy stays in ligand's records (session_recall still finds it).
+  systemd.tmpfiles.rules = [ "e ${config.users.users.${username}.home}/.cache/ligand/sessions - - - 30d" ];
 }
