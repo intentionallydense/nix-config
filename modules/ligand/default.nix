@@ -1,0 +1,107 @@
+# ligand: shared harness for Sylvia and her agents (code: github.com/intentionallydense/ligand).
+#
+# Two services:
+#   ligand         system user `ligand`. HTTP API + SSE + web UI on 127.0.0.1:8790; owns /var/lib/ligand
+#                  (SQLite, hash-chained event log, blobs). Sessions can't write any of it.
+#   ligand-worker  runs as ${username}. Executes the tool calls the server sends over a unix socket, so
+#                  sessions act as Sylvia on tin (real files, git, nix). Accepts only the ligand uid
+#                  (SO_PEERCRED); the socket's file mode is not the gate.
+#
+# Code is a pinned commit of the public repo, fetched into the Nix store: read-only, so an agent can't
+# change the server that records it. Update = bump `rev` (and `hash`; the build prints the right one).
+#
+# Secret: opencode_go_key (sops, root-only); systemd hands it to the unit as a credential, like loom.
+# Served at https://ligand.intentiondense.net (modules/tailnet-https), tailnet-only.
+# DNS: ligand A/AAAA -> tin's tailnet addresses (same as app.).
+#
+# Admin (as the ligand user): sudo -u ligand ligand-admin add-participant sylvia --kind human
+#                             sudo -u ligand ligand-admin verify
+#
+# Used by: tin.
+{ pkgs, config, username, ... }:
+let
+  ligandUid = 3790;
+  port = 8790;
+  src = pkgs.fetchFromGitHub {
+    owner = "intentionallydense";
+    repo = "ligand";
+    rev = "1cadd976e0b923b0c268f5a038234e0940d0e0fd";
+    hash = "sha256-9FLuRPcZQfP4njy8s2GEbIXRIxfyRcucoCHrsoiIqsg=";
+  };
+  py = "${pkgs.python3}/bin/python3";
+  run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
+  settings = pkgs.writeText "ligand-config.json" (builtins.toJSON {
+    host = "127.0.0.1";
+    inherit port;
+    worker_socket = "/run/ligand-worker/worker.sock";
+    providers.go = {
+      type = "openai";
+      base_url = "https://opencode.ai/zen/go/v1";
+      key = "file:/run/credentials/ligand.service/go_key";
+    };
+    models = [
+      { id = "deepseek-v4.1-flash"; provider = "go"; label = "DeepSeek V4.1 Flash"; }
+      { id = "deepseek-v4-pro"; provider = "go"; label = "DeepSeek V4 Pro"; }
+      { id = "kimi-k3"; provider = "go"; label = "Kimi K3"; }
+      { id = "glm-5.3"; provider = "go"; label = "GLM 5.3"; }
+    ];
+  });
+  admin = pkgs.writeShellScriptBin "ligand-admin" ''
+    cmd="$1"; shift
+    exec ${run "ligand"} "$cmd" /var/lib/ligand "$@"
+  '';
+in
+{
+  users.groups.ligand = { };
+  users.users.ligand = {
+    isSystemUser = true;
+    uid = ligandUid;
+    group = "ligand";
+    home = "/var/lib/ligand";
+  };
+
+  environment.systemPackages = [ admin ];
+
+  sops.secrets.opencode_go_key = { }; # root-only; systemd hands it to the unit
+
+  systemd.services.ligand = {
+    description = "ligand server (sessions, event log, SSE, web UI)";
+    after = [ "network-online.target" "ligand-worker.service" ];
+    wants = [ "network-online.target" "ligand-worker.service" ];
+    wantedBy = [ "multi-user.target" ];
+    environment.PYTHONUNBUFFERED = "1";
+    serviceConfig = {
+      Type = "simple";
+      User = "ligand";
+      Group = "ligand";
+      ExecStart = "${run "ligand"} serve /var/lib/ligand --config ${settings}";
+      LoadCredential = "go_key:${config.sops.secrets.opencode_go_key.path}";
+      StateDirectory = "ligand";
+      StateDirectoryMode = "0700";
+      UMask = "0077";
+      Restart = "on-failure";
+      RestartSec = 5;
+      MemoryMax = "1G";
+      ProtectHome = true;
+      ReadWritePaths = [ "/var/lib/ligand" ];
+    } // import ../hardening.nix;
+  };
+
+  systemd.services.ligand-worker = {
+    description = "ligand worker (runs tool calls as ${username})";
+    wantedBy = [ "multi-user.target" ];
+    environment.PYTHONUNBUFFERED = "1";
+    path = [ "/run/wrappers" "/run/current-system/sw" ];
+    serviceConfig = {
+      Type = "simple";
+      User = username;
+      ExecStart = "${run "ligand.worker"} --socket /run/ligand-worker/worker.sock --mode 666 --allow-uid ${toString ligandUid}";
+      RuntimeDirectory = "ligand-worker";
+      RuntimeDirectoryMode = "0711";
+      Restart = "on-failure";
+      RestartSec = 5;
+      # Deliberately not sandboxed: this IS Sylvia's shell on tin (DESIGN v2: sessions act as ${username}).
+      # It can't reach /var/lib/ligand (0700, owned by ligand).
+    };
+  };
+}

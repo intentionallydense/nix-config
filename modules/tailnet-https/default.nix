@@ -1,4 +1,4 @@
-# Real HTTPS names for the tailnet services: photos./music./books./app.
+# Real HTTPS names for the tailnet services: photos./music./books./app./ligand.
 # intentiondense.net, plus app.intentiondense.net/{board,forecasts,loom,shelf,moments}/ (appMounts).
 # Public DNS points these names at tin's TAILNET addresses
 # (100.65.236.26 / fd7a:115c:a1e0::635:ec1b), so they only resolve to something
@@ -47,6 +47,14 @@ let
       port = 8796; # personal-app (modules/personal-app)
       extra = ''
         client_max_body_size 200M; # voice-note uploads
+      '';
+    };
+    ligand = {
+      port = 8790; # ligand (modules/ligand); SSE streams need no buffering and long reads
+      extra = ''
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+        client_max_body_size 20M;
       '';
     };
     books = {

@@ -43,6 +43,7 @@
     ./modules/audiostat
     ./modules/moment-marker
     ./modules/iridium
+    ./modules/ligand
   ];
 
   networking.hostName = hostname;
