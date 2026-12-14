@@ -25,8 +25,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "0f20a5ae217bff0b4b8e710e4d7d437c1cd85c48";
-    hash = "sha256-/kqR54XdOyOurQuNOCXvv6y+Uk1x+JNwRnnvTJxTvZg=";
+    rev = "59d32282110a4cb70f6e35ebfb54eb7b5363547c";
+    hash = "sha256-M7BNsFzIEVrnTfSg7wmQgESrZt8Wye1QxjH3hQ0M4S0=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
@@ -39,6 +39,9 @@ let
       base_url = "https://opencode.ai/zen/go/v1";
       key = "file:/run/credentials/ligand.service/go_key";
     };
+    # every chat model on the Go plan is listed live; these come first. Excluded: embeddings, decision
+    # classifiers, and "contributor"/free models (they train on request data, blocked by her workspace setting).
+    auto_models = { provider = "go"; exclude = [ "embedding" "contributor" "decision" "-free" ]; };
     models = [
       { id = "deepseek-v4.1-flash"; provider = "go"; label = "DeepSeek V4.1 Flash"; }
       { id = "deepseek-v4-pro"; provider = "go"; label = "DeepSeek V4 Pro"; }
@@ -70,6 +73,7 @@ in
     wants = [ "network-online.target" "ligand-worker.service" ];
     wantedBy = [ "multi-user.target" ];
     environment.PYTHONUNBUFFERED = "1";
+    path = [ pkgs.git ]; # the wiki is a git repo in /var/lib/ligand/wiki
     serviceConfig = {
       Type = "simple";
       User = "ligand";
