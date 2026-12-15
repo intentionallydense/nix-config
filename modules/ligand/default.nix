@@ -25,8 +25,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "faaec2e52b417f95a745f58a569d9607ba370ff5";
-    hash = "sha256-TOnvQ+W/rdM5VACkDIRTljNDSdUCvxp5bf86LGDYCkw=";
+    rev = "ad6bb70ef32302b732c91b44a50e968a21bf5a44";
+    hash = "sha256-7hm90uzI/ZM6NxpTR7bMQ6Y5FiRlwaY3o34yqyBlmyc=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
@@ -35,6 +35,7 @@ let
     inherit port;
     worker_socket = "/run/ligand-worker/worker.sock";
     owner = "sylvia";  # participant handle allowed to edit the base prompt and house rules (CLAUDE.md)
+    sandboxes = true;  # opt-in bwrap sessions with reviewed merge (enabled 2026-12-15 after six review rounds)
     providers.go = {
       type = "openai";
       base_url = "https://opencode.ai/zen/go/v1";
