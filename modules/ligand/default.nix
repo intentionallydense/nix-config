@@ -25,8 +25,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "4bf14676c5a51129af1c5444464516746a6d2d7b";
-    hash = "sha256-1Hn4xpBxQBlnDwEi4nIWRJ414TsQFNJxloc09JmC+68=";
+    rev = "355e634f5dbe8771db7473cc89c1cbf453e2e9fb";
+    hash = "sha256-jBifB0zn/jzjrabT+qWN6bB4K0iKThB4yIqEkWKPVmo=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
@@ -34,6 +34,7 @@ let
     host = "127.0.0.1";
     inherit port;
     worker_socket = "/run/ligand-worker/worker.sock";
+    owner = "sylvia";  # participant handle allowed to edit the base prompt and house rules (CLAUDE.md)
     providers.go = {
       type = "openai";
       base_url = "https://opencode.ai/zen/go/v1";
@@ -95,7 +96,7 @@ in
     description = "ligand worker (runs tool calls as ${username})";
     wantedBy = [ "multi-user.target" ];
     environment.PYTHONUNBUFFERED = "1";
-    path = [ "/run/wrappers" "/run/current-system/sw" ];
+    path = [ pkgs.bubblewrap "/run/wrappers" "/run/current-system/sw" ];  # bwrap for sandboxed sessions (tested unprivileged on tin, 0.13.1)
     serviceConfig = {
       Type = "simple";
       User = username;
@@ -104,6 +105,13 @@ in
       RuntimeDirectoryMode = "0711";
       Restart = "on-failure";
       RestartSec = 5;
+      # KillMode stays control-group: `systemctl stop ligand-worker` kills every foreground tool and hook (an
+      # emergency brake). Background jobs (bash background:true) don't die with it: the worker starts each in
+      # its own transient user scope (systemd-run --user --scope, unit ligand-job-<id>.scope, in ${username}'s
+      # lingering user manager) and re-adopts them from their pid files after a restart.
+      # Emergency stop for all background jobs:
+      #   sudo -u ${username} XDG_RUNTIME_DIR=/run/user/$(id -u ${username}) systemctl --user stop 'ligand-job-*'
+      KillMode = "control-group";
       # Deliberately not sandboxed: this IS Sylvia's shell on tin (DESIGN v2: sessions act as ${username}).
       # It can't reach /var/lib/ligand (0700, owned by ligand).
     };
