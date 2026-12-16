@@ -25,8 +25,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "5fbd0eff5612be28f4f12f8e88ef05b079bc9870";
-    hash = "sha256-ntSI4160kc2gqTGp7/qOZUFP3eP1IKDKncrPERifQwA=";
+    rev = "518cfa545f9d02c4dbf9e0d153e16a9c88d6bff9";
+    hash = "sha256-c4tuJvRQW392v+l7NmvQoYbX0LUv4CR8VuU3KTZtDmY=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
@@ -34,7 +34,10 @@ let
     host = "127.0.0.1";
     inherit port;
     worker_socket = "/run/ligand-worker/worker.sock";
-    owner = "sylvia";  # participant handle allowed to edit the base prompt and house rules (CLAUDE.md)
+    owner = "sylvia";  # participant handle allowed to edit the base prompt and house rules (LIGAND.md)
+    house_rules = "~/.agents/LIGAND.md";  # what every agent on tin should know, in every prompt
+    digest.path = "/srv/grokbot/share/ai-news-since-cutoff.md";  # grokbot's AI news, at the end of every prompt
+    sandbox_ro_paths = [ "~/.agents/skills" ];  # skills (docs/wire.md) are readable in sandboxes too
     sandboxes = true;  # opt-in bwrap sessions with reviewed merge (enabled 2026-12-15 after six review rounds)
     providers.go = {
       type = "openai";
@@ -97,7 +100,7 @@ in
     description = "ligand worker (runs tool calls as ${username})";
     wantedBy = [ "multi-user.target" ];
     environment.PYTHONUNBUFFERED = "1";
-    path = [ pkgs.bubblewrap "/run/wrappers" "/run/current-system/sw" ];  # bwrap for sandboxed sessions (tested unprivileged on tin, 0.13.1)
+    path = [ pkgs.bubblewrap pkgs.poppler-utils "/run/wrappers" "/run/current-system/sw" ];  # bwrap for sandboxed sessions (tested unprivileged on tin, 0.13.1); poppler: PDFs in web_fetch
     serviceConfig = {
       Type = "simple";
       User = username;
