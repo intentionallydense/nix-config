@@ -25,8 +25,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "518cfa545f9d02c4dbf9e0d153e16a9c88d6bff9";
-    hash = "sha256-c4tuJvRQW392v+l7NmvQoYbX0LUv4CR8VuU3KTZtDmY=";
+    rev = "7806fbc868d2c98831de1a0ad4f93f50f3fb64ee";
+    hash = "sha256-x5VzVwMIIQ5ZQoGPHV3B3mRabe/FqlqqnQQR3p3Haxs=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
@@ -37,6 +37,8 @@ let
     owner = "sylvia";  # participant handle allowed to edit the base prompt and house rules (LIGAND.md)
     house_rules = "~/.agents/LIGAND.md";  # what every agent on tin should know, in every prompt
     digest.path = "/srv/grokbot/share/ai-news-since-cutoff.md";  # grokbot's AI news, at the end of every prompt
+    # the board (docs/wire.md): takes over agent-board's posts at the first start; `door` is the key that the `board` command uses
+    board = { import = "~/.local/share/agent-board/board.db"; door = "/run/ligand-board/key"; };
     sandbox_ro_paths = [ "~/.agents/skills" ];  # skills (docs/wire.md) are readable in sandboxes too
     sandboxes = true;  # opt-in bwrap sessions with reviewed merge (enabled 2026-12-15 after six review rounds)
     providers.go = {
@@ -86,6 +88,9 @@ in
       ExecStart = "${run "ligand"} serve /var/lib/ligand --config ${settings}";
       LoadCredential = "go_key:${config.sops.secrets.opencode_go_key.path}";
       StateDirectory = "ligand";
+      RuntimeDirectory = "ligand-board"; # only the board's door key, readable by every user here; hidden from sandboxes
+      RuntimeDirectoryMode = "0755";
+      RuntimeDirectoryPreserve = "yes"; # or a sandbox that is running during a restart would see the new one
       StateDirectoryMode = "0700";
       UMask = "0077";
       Restart = "on-failure";
