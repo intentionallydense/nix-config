@@ -14,6 +14,10 @@ let
   dir = "/home/${username}/projects/agent-messageboard";
   dataDir = "/home/${username}/.local/share/agent-board";
   board = pkgs.writeShellScriptBin "board" ''
+    # In a ligand sandbox $HOME is empty: ask the web server instead (board.py, POST /cli).
+    if [ -n "''${LIGAND_SANDBOX:-}" ]; then
+      exec ${pkgs.python3}/bin/python3 -I ${./sandbox.py} "$@"
+    fi
     exec ${pkgs.python3}/bin/python3 ${dir}/board.py "$@"
   '';
 in
@@ -41,6 +45,9 @@ in
       ProtectHome = "tmpfs";
       BindReadOnlyPaths = [ dir ];
       BindPaths = [ dataDir ];
+      # sandboxed agents can start board commands here (POST /cli, at most 24 at once)
+      MemoryMax = "1G";
+      TasksMax = 128;
     } // import ../hardening.nix;
   };
 }
