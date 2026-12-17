@@ -33,7 +33,7 @@ def write(path: Path, text: str) -> None:
 def main() -> None:
     src, sugg, out, readme = (Path(a) for a in sys.argv[1:5])
     (out / "text").mkdir(exist_ok=True)
-    os.chmod(out / "text", 0o2750)
+    os.chmod(out / "text", 0o750)  # no setgid: RestrictSUIDSGID refuses it, and the unit runs with the group anyway
     items, keep = [], set()
     for d in sorted(src.iterdir()):
         if not ARTICLE_ID.match(d.name) or not (d / "meta.json").is_file():

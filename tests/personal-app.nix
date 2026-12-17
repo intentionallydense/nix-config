@@ -131,7 +131,10 @@ pkgs.testers.runNixOSTest {
         assert "private" not in phone.succeed(f"curl -s {url}/api/usage")
         iodide("rm /srv/app-tray/usage/evil.json")
     with subtest("grokbot's copy of the reading list"):
-        tin.succeed("systemctl start reading-export.service")
+        for _ in range(2):  # the second run meets what the first one made
+            tin.succeed("systemctl start reading-export.service")
+        tin.succeed("su -s /bin/sh grokbot -c 'cat /srv/grokbot/share/reading-list/reading-list.json && ls /srv/grokbot/share/reading-list/text'")
+        tin.fail("su -s /bin/sh grokbot -c 'touch /srv/grokbot/share/reading-list/text/x'")
     with subtest("deploys"):
         weft.succeed("install -m 600 ${key}/k /root/k")
         ssh = "ssh -i /root/k -o StrictHostKeyChecking=no personal-app-deploy@100.65.236.26"
