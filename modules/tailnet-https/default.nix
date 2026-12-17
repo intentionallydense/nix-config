@@ -1,5 +1,6 @@
-# Real HTTPS names for the tailnet services: photos./music./books./app./ligand.
-# intentiondense.net, plus app.intentiondense.net/{board,forecasts,loom,shelf,moments}/ (appMounts).
+# Real HTTPS names for the tailnet services: photos./music./books./app./tools./ligand.
+# intentiondense.net, with tools.intentiondense.net/{board,forecasts,loom,shelf,moments}/
+# isolated on its own browser origin separate from personal-app (app.intentiondense.net).
 # Public DNS points these names at tin's TAILNET addresses
 # (100.65.236.26 / fd7a:115c:a1e0::635:ec1b), so they only resolve to something
 # reachable from inside the tailnet — nothing new is exposed.
@@ -84,14 +85,18 @@ let
         client_max_body_size 500M; # ebook uploads from the web UI
       '';
     };
+    tools = {
+      rootLocation = {
+        return = "404";
+      };
+    };
   };
 
-  # Smaller services mounted under app.${domain}/<name>/ (since 2026-11-03;
-  # they had their own names before). nginx strips the prefix, and each one is
-  # started with --base /<name> so its links and redirects carry it (shelf uses
-  # relative URLs instead). They share personal-app's origin, so each one's
-  # same-origin checks also let the others through: an HTML-injection bug in
-  # one reaches all four.
+  # Smaller user-run services mounted under tools.${domain}/<name>/ (moved off
+  # app.${domain} in 2026-12 when personal-app moved to its own system user, so
+  # user-owned web pages do not share personal-app's browser origin; old
+  # app.${domain}/<name>/ URLs 301-redirect to tools.${domain}).
+  # DNS: tools A/AAAA -> tin's tailnet addresses (covered by wildcard.${domain}).
   appMounts = {
     board = 8791; # agent-board (modules/agent-board)
     forecasts = 8799; # forecasts (modules/forecasts)
@@ -108,7 +113,25 @@ let
       }
       {
         name = "/${name}/";
-        value.proxyPass = "http://127.0.0.1:${toString appMounts.${name}}/";
+        value = {
+          proxyPass = "http://127.0.0.1:${toString appMounts.${name}}/";
+          extraConfig = ''
+            proxy_hide_header Service-Worker-Allowed;
+          '';
+        };
+      }
+    ]) (builtins.attrNames appMounts)
+  );
+
+  legacyAppMountRedirects = builtins.listToAttrs (
+    builtins.concatMap (name: [
+      {
+        name = "= /${name}";
+        value.return = "301 https://tools.${domain}/${name}/";
+      }
+      {
+        name = "/${name}/";
+        value.return = "301 https://tools.${domain}$request_uri";
       }
     ]) (builtins.attrNames appMounts)
   );
@@ -118,12 +141,14 @@ let
     useACMEHost = certName;
     extraConfig = tailnetOnly;
     locations = {
-      "/" = {
+      "/" = svc.rootLocation or {
         proxyPass = svc.upstream or "http://127.0.0.1:${toString svc.port}";
         proxyWebsockets = svc.websockets or false;
         extraConfig = svc.extra or "";
       };
-    } // (if name == "app" then mountLocations // fromTin else { });
+    }
+    // (if name == "app" then legacyAppMountRedirects // fromTin else { })
+    // (if name == "tools" then mountLocations else { });
   };
 in
 {

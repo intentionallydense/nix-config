@@ -83,6 +83,7 @@ in
 
   systemd.services.reading-export = {
     description = "Copy the reading list into grokbot's share";
+    after = [ "personal-app-setup.service" ];
     serviceConfig = {
       Type = "oneshot";
       User = "personal-app"; # the articles are in the app's own folder
@@ -114,7 +115,7 @@ in
       TemporaryFileSystem = "/srv";
       BindReadOnlyPaths = [ inDir ];
       IPAddressDeny = "any";
-      IPAddressAllow = [ "localhost" "100.65.236.26" ]; # the resolver, and nginx under tin's tailnet address
+      IPAddressAllow = [ "localhost" "100.65.236.26" "fd7a:115c:a1e0::635:ec1b" ]; # the resolver, and nginx under tin's tailnet addresses
       MemoryMax = "256M";
       TimeoutStartSec = 300; # a oneshot's run time is its start time
     } // import ../hardening.nix // {

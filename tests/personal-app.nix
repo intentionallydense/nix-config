@@ -10,12 +10,15 @@ let
   certs = pkgs.runCommand "cert" { nativeBuildInputs = [ pkgs.openssl ]; } ''
     mkdir $out; cd $out
     openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -keyout key.pem -out cert.pem \
-      -subj /CN=app.intentiondense.net -addext subjectAltName=DNS:app.intentiondense.net
+      -subj /CN=app.intentiondense.net -addext subjectAltName=DNS:app.intentiondense.net,DNS:tools.intentiondense.net
   '';
   addr = v4: v6: {
     networking.interfaces.eth1.ipv4.addresses = pkgs.lib.mkForce [ { address = v4; prefixLength = 10; } ];
     networking.interfaces.eth1.ipv6.addresses = pkgs.lib.mkForce [ { address = v6; prefixLength = 48; } ];
-    networking.hosts = { "100.65.236.26" = [ "app.intentiondense.net" ]; "fd7a:115c:a1e0::635:ec1b" = [ "app.intentiondense.net" ]; };
+    networking.hosts = {
+      "100.65.236.26" = [ "app.intentiondense.net" "tools.intentiondense.net" ];
+      "fd7a:115c:a1e0::635:ec1b" = [ "app.intentiondense.net" "tools.intentiondense.net" ];
+    };
     security.pki.certificateFiles = [ "${certs}/cert.pem" ];
     environment.systemPackages = [ pkgs.curl pkgs.git ];
   };
@@ -46,7 +49,7 @@ pkgs.testers.runNixOSTest {
     system.activationScripts.setupSecrets = lib.mkForce "";
     systemd.services.personal-app.serviceConfig.LoadCredential = lib.mkForce "apns_key:${pkgs.writeText "k" "made-up key"}";
     security.acme = { acceptTerms = true; defaults.email = "a@example.org"; certs = lib.mkForce { }; };
-    services.nginx.virtualHosts = lib.genAttrs [ "photos.intentiondense.net" "music.intentiondense.net" "app.intentiondense.net" "ligand.intentiondense.net" "books.intentiondense.net" "previews" ] (_: {
+    services.nginx.virtualHosts = lib.genAttrs [ "photos.intentiondense.net" "music.intentiondense.net" "app.intentiondense.net" "tools.intentiondense.net" "ligand.intentiondense.net" "books.intentiondense.net" "previews" ] (_: {
       useACMEHost = lib.mkForce null;
       sslCertificate = "${certs}/cert.pem";
       sslCertificateKey = "${certs}/key.pem";
@@ -73,6 +76,7 @@ pkgs.testers.runNixOSTest {
         echo '{"pushed_at":"2026-12-17T00:00:00+00:00"}' > data/usage/old.json
         echo '{}' > data/gpu/queue/mica/old/job.json; touch data/gpu/queue/mica/old/done
         echo '{"id":"d1","file":"a.txt"}' > data/drop/d1/DROP.json; echo hi > data/drop/d1/a.txt
+        ln -s /etc/hosts data/planted_symlink_in_old_home
         chmod 700 data/drop/d1
       '';
     };
@@ -95,10 +99,12 @@ pkgs.testers.runNixOSTest {
 
     with subtest("no circles in the start order"):
         tin.fail("journalctl -b -o cat | grep -i 'ordering cycle'")
-    with subtest("the phone gets in, over both addresses"):
+    with subtest("the phone gets in, over both addresses, and user mounts redirect to tools."):
         phone.wait_until_succeeds(f"curl -sf {url}/api/health", timeout=300)
         phone.succeed(f"curl -sf -6 {url}/api/usage | grep -q old")
         phone.succeed(f"curl -sf {url}/ | grep -qi html")
+        hdrs = phone.succeed(f"curl -sI {url}/forecasts/")
+        assert "301" in hdrs.splitlines()[0] and "https://tools.intentiondense.net/forecasts/" in hdrs, hdrs
     with subtest("programs on tin don't"):
         for p in ("/", "/api/health", "/api/ask", "/api/voice-notes", "/api/agents", "/api/suggestions", "/api/notify"):
             for v in ("-4", "-6"):
@@ -114,10 +120,12 @@ pkgs.testers.runNixOSTest {
             iodide_fails(f"ls {p}")
         tin.succeed("grep -q private /var/lib/personal-app/data/health/canary")
         tin.fail("ls /var/lib/personal-app/data/push/AuthKey.p8")
+        tin.fail("ls -la /var/lib/personal-app/data/planted_symlink_in_old_home")
         tin.succeed("grep -q old-key /home/${username}/personal-app/data/push/AuthKey.p8")  # the way back
         iodide("cat /srv/app-tray/drop/d1/a.txt && rm -r /srv/app-tray/drop/d1")
         iodide("touch /srv/app-tray/gpu/queue/mica/old/progress.log && echo {} > /srv/app-tray/usage/tin.json")
         iodide_fails("mv /srv/app-tray/drop /srv/app-tray/other")
+        iodide_fails("mv /srv/app-tray/gpu/queue /srv/app-tray/gpu/other")
         iodide_fails("touch /var/lib/personal-app-code/current/server/app.py")
         tin.fail("su -s /bin/sh personal-app -c 'touch /var/lib/personal-app-code/current/server/app.py'")
         phone.succeed(f"curl -sf {url}/api/usage | grep -q tin")
@@ -130,11 +138,15 @@ pkgs.testers.runNixOSTest {
         phone.fail(f"curl -sf {url}/api/gpu/jobs/old/files/progress.log.out?agent=mica | grep private")
         assert "private" not in phone.succeed(f"curl -s {url}/api/usage")
         iodide("rm /srv/app-tray/usage/evil.json")
-    with subtest("grokbot's copy of the reading list"):
+    with subtest("grokbot's copy of the reading list and suggestions"):
         for _ in range(2):  # the second run meets what the first one made
             tin.succeed("systemctl start reading-export.service")
         tin.succeed("su -s /bin/sh grokbot -c 'cat /srv/grokbot/share/reading-list/reading-list.json && ls /srv/grokbot/share/reading-list/text'")
         tin.fail("su -s /bin/sh grokbot -c 'touch /srv/grokbot/share/reading-list/text/x'")
+        tin.succeed("""su -s /bin/sh grokbot -c 'echo "{\\"articles\\":[{\\"url\\":\\"https://example.com/a\\",\\"why\\":\\"good\\"}]}" > /srv/grokbot/share/reading-suggestions/2026-12-17.json && touch -d "5 minutes ago" /srv/grokbot/share/reading-suggestions/2026-12-17.json && ln -s /var/lib/personal-app/data/health/canary /srv/grokbot/share/reading-suggestions/2026-12-18.json'""")
+        tin.succeed("systemctl start reading-import.service")
+        phone.succeed(f"curl -sf {url}/api/suggestions | grep -q 'https://example.com/a'")
+        assert "private" not in phone.succeed(f"curl -sf {url}/api/suggestions")
     with subtest("deploys"):
         weft.succeed("install -m 600 ${key}/k /root/k")
         ssh = "ssh -i /root/k -o BatchMode=yes -o StrictHostKeyChecking=no personal-app-deploy@100.65.236.26"
@@ -162,11 +174,16 @@ pkgs.testers.runNixOSTest {
         iodide_fails("$(systemctl --user --global cat personal-app-signin-code | sed -n s/ExecStart=//p)")
         tin.succeed("grep -q token-2 /var/lib/personal-app/data/ask/credential.json")
         assert iodide("cat /var/lib/t3/sessions.json").count("sessionId") == 1
+        tin.succeed("rm -f /var/lib/t3/refuse /srv/app-tray/signin/*")
+        iodide("ln -s /var/lib/personal-app/data/health/canary /srv/app-tray/signin/code")
+        tin.wait_until_succeeds("[ ! -L /srv/app-tray/signin/code ] && [ -f /srv/app-tray/signin/err ]", timeout=15)
+        tin.fail("journalctl -u t3.service -o cat | grep -q private")
     with subtest("a reboot doesn't copy again"):
         tin.succeed("echo newer > /var/lib/personal-app/data/health/canary")
         tin.shutdown(); tin.start()
         tin.wait_for_unit("personal-app.service", timeout=1800)
         tin.succeed("grep -q newer /var/lib/personal-app/data/health/canary")
+        iodide("ls /srv/app-tray/usage/tin.json")
         phone.wait_until_succeeds(f"curl -sf {url}/api/health", timeout=300)
   '';
 }

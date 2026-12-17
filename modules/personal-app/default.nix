@@ -17,9 +17,10 @@
 # Served at https://app.intentiondense.net, a tailnet-only vhost in
 # modules/tailnet-https. There's no app login: the tailnet is the auth boundary,
 # and uploads need a custom header that cross-site forms can't send.
+# (The user-run mini-services board/forecasts/loom/shelf/moments live on their
+# own origin tools.intentiondense.net so they do not share personal-app's origin.)
 #
-# DNS: app A/AAAA -> tin's tailnet addresses (same as photos./music./books.).
-# Also hosts /board/, /forecasts/ and /shelf/ (appMounts in modules/tailnet-https).
+# DNS: app A/AAAA -> tin's tailnet addresses (same as photos./music./books./tools.).
 #
 # Who can reach what (since 2026-12; before, everything ran as the user):
 #   /var/lib/personal-app       the app's own data (health, ask, letters, voice
@@ -71,20 +72,32 @@ let
       rev=$1
       cd ${code}
       exec 9>lock; flock 9
+      head=$(git --git-dir=repo.git rev-parse refs/heads/master 2>/dev/null || true)
+      if [ -n "$head" ] && [ "$rev" != "$head" ]; then
+        echo "skipping $rev (master already moved on to $head)"
+        exit 0
+      fi
       new=releases/$rev
       if [ ! -d "$new" ]; then
         rm -rf "$new.part"; mkdir -p "$new.part"
-        git --git-dir=repo.git archive "$rev" | tar x -C "$new.part"
-        python3 -I - "$new.part"/server/*.py <<'PY'
+        if ! (
+          git --git-dir=repo.git archive "$rev" | tar x -C "$new.part"
+          python3 -I - "$new.part"/server/*.py <<'PY'
       import sys
       for f in sys.argv[1:]:
           compile(open(f, encoding="utf-8").read(), f, "exec")
       PY
+        ); then
+          rm -rf "$new.part"
+          exit 1
+        fi
         mv -T "$new.part" "$new"
       fi
+      touch "$new"
       old=$(readlink current || true)
       point() { ln -sfn "$1" current.new; mv -T current.new current; }
       up() {
+        systemctl reset-failed personal-app.service 2>/dev/null || true
         systemctl restart personal-app.service || return 1
         sleep 6
         systemctl is-active -q personal-app.service && [ "$(systemctl show -p NRestarts --value personal-app.service)" = 0 ]
@@ -92,10 +105,11 @@ let
       point "$new"
       if up; then
         echo "live: $rev"
-        find releases -mindepth 1 -maxdepth 1 -printf '%T@ %p\n' | sort -rn | tail -n +6 | cut -d' ' -f2- \
+        find releases -mindepth 1 -maxdepth 1 ! -name '*.part' -printf '%T@ %p\n' | sort -rn | tail -n +6 | cut -d' ' -f2- \
           | while read -r d; do [ "$d" = "$(readlink current)" ] || [ "$d" = "$old" ] || rm -rf "$d"; done
       elif [ -n "$old" ] && [ "$old" != "$new" ]; then
         point "$old"
+        systemctl reset-failed personal-app.service 2>/dev/null || true
         systemctl restart personal-app.service || true
         echo "the app did not come up with $rev; back on ''${old#releases/}"
         exit 1
@@ -122,12 +136,16 @@ let
   # The only thing the deploy keys can run.
   deploy = pkgs.writeShellApplication {
     name = "personal-app-deploy";
-    runtimeInputs = [ pkgs.git pkgs.coreutils config.systemd.package ];
+    runtimeInputs = [ pkgs.git pkgs.coreutils pkgs.util-linux config.systemd.package ];
     text = ''
       case ''${SSH_ORIGINAL_COMMAND:-} in
         "git-receive-pack '"*) exec git -c core.hooksPath=${hooks} -c receive.denyDeletes=true -c receive.denyNonFastForwards=true receive-pack ${code}/repo.git ;;
         "git-upload-pack '"*) exec git upload-pack ${code}/repo.git ;;
-        restart) systemctl restart personal-app.service ;;
+        restart)
+          exec 9>${code}/lock; flock 9
+          systemctl reset-failed personal-app.service 2>/dev/null || true
+          systemctl restart personal-app.service
+          ;;
         status) readlink ${current}; systemctl show personal-app.service -p ActiveState -p ActiveEnterTimestamp -p NRestarts ;;
         *) echo "this key can: git push, git fetch, restart, status" >&2; exit 2 ;;
       esac
@@ -136,13 +154,17 @@ let
 
   # Ask's sign-in to T3 Code lasts 30 days, and T3 gives no way to extend one. So
   # every ten days the user's side makes a code (good once, for 5 minutes) and
-  # leaves it in the tray; the app's side signs in with it; then the user's side
-  # ends the sign-ins before. The app never sees T3's files, the user never sees
-  # the app's sign-in.
+  # leaves it in the tray; the app's side signs in with it (server/ask.py
+  # --tray-signin, via tray.py O_NOFOLLOW); then the user's side ends the sign-ins
+  # before. The app never sees T3's files, the user never sees the app's sign-in.
   signinUser = pkgs.writers.writePython3Bin "personal-app-signin-code" { flakeIgnore = [ "E501" ]; } ''
+    import errno
     import json
     import os
+    import secrets
+    import stat
     import subprocess
+    import sys
     import time
     from pathlib import Path
 
@@ -150,6 +172,50 @@ let
     version = json.loads((home / "userdata/server-runtime.json").read_text())["serverVersion"]
     t3 = str(home / "runtime/versions" / version / "t3")
     label = "Tin Ask (personal-app) "  # server/ask.py
+    box = Path("${tray}/signin")
+
+
+    def open_box_fd() -> int:
+        if box.is_symlink():
+            raise SystemExit(f"refusing symlink tray dir: {box}")
+        return os.open(box, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+
+
+    def clear_entry(dfd: int, name: str) -> None:
+        try:
+            st = os.lstat(name, dir_fd=dfd)
+        except FileNotFoundError:
+            return
+        if stat.S_ISDIR(st.st_mode):
+            sub = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dfd)
+            try:
+                for ent in list(os.scandir(sub)):
+                    clear_entry(sub, ent.name)
+            finally:
+                os.close(sub)
+            os.rmdir(name, dir_fd=dfd)
+        else:
+            os.unlink(name, dir_fd=dfd)
+
+
+    def is_reg(dfd: int, name: str) -> bool:
+        try:
+            return stat.S_ISREG(os.lstat(name, dir_fd=dfd).st_mode)
+        except FileNotFoundError:
+            return False
+
+
+    def read_reg(dfd: int, name: str) -> str:
+        try:
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dfd)
+        except OSError as e:
+            if e.errno in (errno.ELOOP, errno.ENXIO, errno.ENOENT):
+                return ""
+            raise
+        with os.fdopen(fd, "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                return ""
+            return f.read(512).decode("utf-8", errors="replace").strip()
 
 
     def auth(*args):
@@ -165,72 +231,169 @@ let
     before = {s["sessionId"] for s in signins()}
     code = auth("pairing", "create", "--scope", "orchestration:read", "--scope", "orchestration:operate",
                 "--ttl", "5m", "--label", "Tin Ask sign-in code", "--json")["credential"]
-    box = Path("${tray}/signin")
-    part = box / f".{os.getpid()}"
-    part.write_text(code)
-    part.rename(box / "code")
-    for _ in range(60):
-        time.sleep(3)
-        new = [s for s in signins() if s["sessionId"] not in before]
-        # written only once the app has tried the new one (ask.py checks it, then replaces the old)
-        if new and (box / "ok").exists():
-            break
-    else:
-        (box / "code").unlink(missing_ok=True)
-        raise SystemExit("the app did not sign in; the sign-in from before still stands")
-    (box / "ok").unlink()
+    dfd = open_box_fd()
+    try:
+        for stale in ("ok", "err", "code"):
+            clear_entry(dfd, stale)
+        tmp = f".code.{secrets.token_hex(8)}"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o666, dir_fd=dfd)
+        with os.fdopen(fd, "wb") as f:
+            f.write(code.encode("utf-8"))
+        os.replace(tmp, "code", src_dir_fd=dfd, dst_dir_fd=dfd)
+        for _ in range(90):
+            time.sleep(1)
+            if is_reg(dfd, "err"):
+                detail = read_reg(dfd, "err")
+                clear_entry(dfd, "err")
+                clear_entry(dfd, "code")
+                raise SystemExit(f"the app rejected sign-in: {detail or 'failed'}")
+            new = [s for s in signins() if s["sessionId"] not in before]
+            # written only once the app has tried the new one (ask.py checks it, then replaces the old)
+            if new and is_reg(dfd, "ok"):
+                break
+        else:
+            clear_entry(dfd, "code")
+            raise SystemExit("the app did not sign in; the sign-in from before still stands")
+        clear_entry(dfd, "ok")
+    finally:
+        os.close(dfd)
     for s in before:
         auth("session", "revoke", s)
-    print(f"signed in until {new[-1]['expiresAt']}; ended {len(before)} from before")
+    print(f"signed in until {new[-1]['expiresAt']}; ended {len(before)} from before", file=sys.stdout)
   '';
-  signinApp = pkgs.writeShellApplication {
-    name = "personal-app-signin";
-    runtimeInputs = [ pkgs.coreutils pkgs.python3 ];
-    text = ''
-      cd ${tray}/signin
-      rm -f ok
-      c=$(cat code); rm -f code
-      # the code is worth nothing after this, so it may be seen in the process list
-      python3 -I ${current}/server/ask.py signin --data ${state}/data --code "$c"
-      touch ok
-    '';
-  };
+
+  # Safe dir_fd + O_NOFOLLOW copier for one-time migration out of ${home}.
+  # Refuses top-level symlinks outright and never follows or copies symlinks,
+  # FIFOs, sockets, or device nodes anywhere inside the tree.
+  copyNofollow = pkgs.writers.writePython3 "personal-app-copy-nofollow" { flakeIgnore = [ "E501" ]; } ''
+    import errno
+    import os
+    import shutil
+    import stat
+    import sys
+
+    DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    FILE_READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    FILE_WRITE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+
+
+    def open_dir(path: str) -> int:
+        try:
+            return os.open(path, DIR_FLAGS)
+        except OSError as e:
+            if e.errno in (errno.ELOOP, errno.ENOTDIR):
+                raise SystemExit(f"personal-app-setup: refusing symlink or non-directory {path}")
+            raise
+
+
+    def copy_dir_fd(sfd: int, dfd: int, rel: str, skip_rels: set[str], strict_top: set[str]) -> None:
+        with os.scandir(sfd) as it:
+            entries = sorted(list(it), key=lambda e: e.name)
+        for ent in entries:
+            child_rel = f"{rel}/{ent.name}" if rel else ent.name
+            if child_rel in skip_rels:
+                continue
+            st = os.lstat(ent.name, dir_fd=sfd)
+            if stat.S_ISDIR(st.st_mode):
+                try:
+                    os.mkdir(ent.name, 0o700, dir_fd=dfd)
+                except FileExistsError:
+                    pass
+                c_sfd = os.open(ent.name, DIR_FLAGS, dir_fd=sfd)
+                try:
+                    c_dfd = os.open(ent.name, DIR_FLAGS, dir_fd=dfd)
+                    try:
+                        copy_dir_fd(c_sfd, c_dfd, child_rel, skip_rels, strict_top)
+                    finally:
+                        os.close(c_dfd)
+                finally:
+                    os.close(c_sfd)
+            elif stat.S_ISREG(st.st_mode):
+                rfd = os.open(ent.name, FILE_READ_FLAGS, dir_fd=sfd)
+                try:
+                    if not stat.S_ISREG(os.fstat(rfd).st_mode):
+                        continue
+                    os.set_blocking(rfd, True)
+                    wfd = os.open(ent.name, FILE_WRITE_FLAGS, st.st_mode & 0o777, dir_fd=dfd)
+                    try:
+                        with os.fdopen(rfd, "rb", closefd=False) as rf, os.fdopen(wfd, "wb", closefd=False) as wf:
+                            shutil.copyfileobj(rf, wf, 1024 * 1024)
+                    finally:
+                        os.close(wfd)
+                finally:
+                    os.close(rfd)
+            else:
+                if child_rel in strict_top:
+                    raise SystemExit(f"personal-app-setup: refusing non-directory/symlink at {child_rel}")
+                print(f"personal-app-setup: skipping non-regular entry {child_rel}", file=sys.stderr)
+
+
+    def main() -> None:
+        src, dst = sys.argv[1], sys.argv[2]
+        skip = set(sys.argv[3].split(",")) if len(sys.argv) > 3 and sys.argv[3] else set()
+        strict = set(sys.argv[4].split(",")) if len(sys.argv) > 4 and sys.argv[4] else set()
+        if os.path.islink(src):
+            raise SystemExit(f"personal-app-setup: refusing symlink source {src}")
+        if not os.path.exists(src):
+            return
+        os.makedirs(dst, mode=0o700, exist_ok=True)
+        sfd = open_dir(src)
+        try:
+            dfd = open_dir(dst)
+            try:
+                copy_dir_fd(sfd, dfd, "", skip, strict)
+            finally:
+                os.close(dfd)
+        finally:
+            os.close(sfd)
+
+
+    if __name__ == "__main__":
+        main()
+  '';
 
   # Runs once, before the first start: makes the folders and copies the data out of
   # the user's home. The old folder stays as it was, which is also the way back.
-  # Only once, because it is root: later on the user can write in the tray, and
-  # root must not follow what it finds there.
+  # Only once, because it is root: copyNofollow walks ${home} via dir_fd + O_NOFOLLOW
+  # so root never traverses or copies symlinks or special files from ${home}.
   setup = pkgs.writeShellApplication {
     name = "personal-app-setup";
     runtimeInputs = [ pkgs.coreutils pkgs.findutils pkgs.git pkgs.acl pkgs.util-linux ];
     text = ''
       [ ! -e ${state}/.ready ] || exit 0
 
+      if [ -L ${home} ] || [ -L ${home}/data ] || [ -L ${home}/server ]; then
+        echo "personal-app-setup: refusing symlinked ${home}, data/, or server/" >&2
+        exit 1
+      fi
       if [ ! -d ${home}/data ] || [ ! -d ${home}/server ]; then
         echo "nothing to start from: ${home} has no data/ and server/ (after a loss, restore them there first)" >&2
         exit 1
       fi
 
       rm -rf ${state}/data ${state}/voice-notes ${state}/models
-      mkdir -p ${state}/data
-      cp -a ${home}/data/. ${state}/data/
+      mkdir -p ${state}/data ${state}/voice-notes ${state}/models
+      ${copyNofollow} ${home}/data ${state}/data "push/AuthKey.p8,camera/website" "push,drop,usage,camera,gpu,gpu/queue"
       for d in voice-notes models; do
-        [ ! -d ${home}/$d ] || cp -a ${home}/$d ${state}/$d
-        mkdir -p ${state}/$d
+        ${copyNofollow} ${home}/$d ${state}/$d "" ""
       done
-      # The key comes from sops now.
-      rm -f ${state}/data/push/AuthKey.p8
+
       mkdir -p ${tray}/gpu
       for d in drop usage camera gpu/queue; do
         rm -rf "${tray:?}/$d"
-        if [ -d ${state}/data/$d ]; then mv ${state}/data/$d ${tray}/$d; else mkdir ${tray}/$d; fi
+        if [ -d ${state}/data/$d ] && [ ! -L ${state}/data/$d ]; then
+          mv ${state}/data/$d ${tray}/$d
+        else
+          mkdir -p ${tray}/$d
+        fi
       done
-      rm -rf ${tray}/camera/website # the publisher has its own clone
       mkdir -p ${tray}/camera/{outbox,jobs,photos} ${tray}/signin
       chown -hR personal-app:personal-app ${state} ${tray}
-      # Both sides may read and write everything below, whoever made it. The top
-      # folder comes last: until then the user can't get in and swap anything.
-      for d in drop usage camera gpu signin; do
+      # Both sides may read and write everything inside each tray slot, whoever made
+      # it. Top directories (${tray} and ${tray}/gpu) grant traverse (`x`) only so
+      # neither side can rename a slot directory away.
+      setfacl -m "u:${username}:x" ${tray}/gpu
+      for d in drop usage camera gpu/queue signin; do
         setfacl -R -P -m "u:${username}:rwX,u:personal-app:rwX" ${tray}/$d
         find ${tray}/$d -type d -exec setfacl -m "d:u:${username}:rwX,d:u:personal-app:rwX" {} +
       done
@@ -240,14 +403,18 @@ let
           env HOME=${code} git init -q --bare -b master ${code}/repo.git
       fi
       if [ ! -e ${current} ]; then # what is in the user's folder, so the app runs before the first push
+        rm -rf ${code}/releases/first
         mkdir -p ${code}/releases/first
-        for d in server web; do [ ! -d ${home}/$d ] || cp -rP ${home}/$d ${code}/releases/first/; done
+        for d in server web; do
+          ${copyNofollow} ${home}/$d ${code}/releases/first/$d "" ""
+        done
+        chmod -R u=rwX,go=rX ${code}/releases/first
         ln -sfn releases/first ${current}
         chown -hR personal-app-deploy:personal-app-deploy ${code}/releases ${current}
       fi
 
-      touch ${state}/.ready
       setfacl -m "u:${username}:x" ${tray}
+      touch ${state}/.ready
     '';
   };
 in
@@ -289,15 +456,16 @@ in
       "d ${state} 0700 personal-app personal-app -"
       "d ${code} 0755 personal-app-deploy personal-app-deploy -"
       "d ${tray} 0770 personal-app personal-app -"
+      "a+ ${tray} - - - - u:${username}:x"
     ];
 
-    # The deploy user may restart the app, nothing else.
+    # The deploy user may restart (and clear start-limit failure state on) the app, nothing else.
     security.polkit.enable = true;
     security.polkit.extraConfig = ''
       polkit.addRule(function(action, subject) {
         if (action.id == "org.freedesktop.systemd1.manage-units" &&
             action.lookup("unit") == "personal-app.service" &&
-            action.lookup("verb") == "restart" &&
+            (action.lookup("verb") == "restart" || action.lookup("verb") == "reset-failed") &&
             subject.user == "personal-app-deploy") {
           return polkit.Result.YES;
         }
@@ -334,6 +502,7 @@ in
       after = [ "network.target" "personal-app-setup.service" "personal-app.socket" ];
       requires = [ "personal-app-setup.service" "personal-app.socket" ];
       wantedBy = [ "multi-user.target" ];
+      unitConfig.StartLimitIntervalSec = 0; # RestartSec=10 already bounds crash-loops; rapid deploys/rollbacks must not trip start-limit
       path = [ pkgs.ffmpeg-headless pkgs.whisper-cpp pkgs.python3Packages.trafilatura tts apns ];
       environment.PYTHONUNBUFFERED = "1";
       serviceConfig = {
@@ -384,9 +553,12 @@ in
       serviceConfig = {
         Type = "oneshot";
         User = "personal-app";
-        ExecStart = "${signinApp}/bin/personal-app-signin";
+        ExecStart = "${pkgs.python3}/bin/python3 -I ${current}/server/ask.py signin --data ${state}/data --tray-signin ${tray}/signin";
         ProtectHome = true;
         ReadWritePaths = [ state tray ];
+        IPAddressDeny = "any";
+        IPAddressAllow = [ "localhost" "100.65.236.26" "fd7a:115c:a1e0::635:ec1b" ];
+        MemoryMax = "256M";
         TimeoutStartSec = "2min";
       } // import ../hardening.nix;
     };

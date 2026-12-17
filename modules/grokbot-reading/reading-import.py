@@ -17,9 +17,12 @@ hash per file name); re-sending a URL is a no-op, and a dismissed one stays
 dismissed. If personal-app can't be reached, the file is retried next run.
 """
 
+import errno
 import hashlib
 import json
+import os
 import re
+import stat
 import sys
 import time
 import urllib.error
@@ -79,13 +82,26 @@ def main() -> None:
     done_file = state / "seen.json"  # name -> sha256 of the content last handled
     done = json.loads(done_file.read_text()) if done_file.exists() else {}
     for path in sorted(src.iterdir()):
-        if not NAME.match(path.name) or not path.is_file():
-            continue
-        if time.time() - path.stat().st_mtime < 120:  # grokbot may still be writing it
+        if not NAME.match(path.name):
             continue
         try:
-            data = path.read_bytes()[:MAX_FILE + 1]
+            st_link = path.lstat()
+        except OSError:
+            continue
+        if not stat.S_ISREG(st_link.st_mode):
+            continue
+        if time.time() - st_link.st_mtime < 120:  # grokbot may still be writing it
+            continue
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+            with os.fdopen(fd, "rb") as fh:
+                if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                    continue
+                os.set_blocking(fh.fileno(), True)
+                data = fh.read(MAX_FILE + 1)
         except OSError as e:
+            if e.errno in (errno.ELOOP, errno.ENXIO):
+                continue
             print(f"reading-import: can't read {path.name}: {e}", flush=True)
             continue
         digest = hashlib.sha256(data).hexdigest()
