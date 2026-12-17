@@ -25,8 +25,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "34a5462beb2c84f47d1139fa9a44639c0f6ff4a4";
-    hash = "sha256-MOXUO9//1sQh5m4PmEd8oYyYapAt5oq3QhZP1zNZu1g=";
+    rev = "97e15fbf33148470a5db9d3d485a738a4c624bff";
+    hash = "sha256-QaxGugcYg2Vmzt0WReiTFKJZifFVrNceFS/p6u6yPF4=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
@@ -105,7 +105,7 @@ in
     description = "ligand worker (runs tool calls as ${username})";
     wantedBy = [ "multi-user.target" ];
     environment.PYTHONUNBUFFERED = "1";
-    path = [ pkgs.bubblewrap pkgs.poppler-utils "/run/wrappers" "/run/current-system/sw" ];  # bwrap for sandboxed sessions (tested unprivileged on tin, 0.13.1); poppler: PDFs in web_fetch
+    path = [ pkgs.bubblewrap pkgs.passt pkgs.iproute2 pkgs.util-linux pkgs.poppler-utils "/run/wrappers" "/run/current-system/sw" ];  # bwrap for sandboxed sessions (tested unprivileged on tin, 0.13.1); passt, iproute2, util-linux: their own network; poppler: PDFs in web_fetch
     serviceConfig = {
       Type = "simple";
       User = username;
