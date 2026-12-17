@@ -173,12 +173,12 @@ let
         time.sleep(3)
         new = [s for s in signins() if s["sessionId"] not in before]
         # written only once the app has tried the new one (ask.py checks it, then replaces the old)
-        if new and (box / "done").exists():
+        if new and (box / "ok").exists():
             break
     else:
         (box / "code").unlink(missing_ok=True)
         raise SystemExit("the app did not sign in; the sign-in from before still stands")
-    (box / "done").unlink()
+    (box / "ok").unlink()
     for s in before:
         auth("session", "revoke", s)
     print(f"signed in until {new[-1]['expiresAt']}; ended {len(before)} from before")
@@ -188,11 +188,11 @@ let
     runtimeInputs = [ pkgs.coreutils pkgs.python3 ];
     text = ''
       cd ${tray}/signin
-      rm -f done
+      rm -f ok
       c=$(cat code); rm -f code
       # the code is worth nothing after this, so it may be seen in the process list
       python3 -I ${current}/server/ask.py signin --data ${state}/data --code "$c"
-      touch done
+      touch ok
     '';
   };
 
@@ -260,7 +260,7 @@ in
   config = {
     personal-app.deployKeys = [
       { from = "100.117.80.38"; key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICtSfKHf+EXSLwSCv5+GBqf6p2V5JNsxqiBcV8bjgvFz weft"; }
-      # MICA
+      { from = "100.119.160.7"; key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIRR6pkifuW8I7bPI6+igczhUxyLLurQuK7vZkeBl2OZ mica"; }
     ];
 
     users.users.personal-app = {
