@@ -40,6 +40,7 @@ let
     # the board (docs/wire.md): takes over agent-board's posts at the first start; `door` is the key that the `board` command uses
     board = { import = "~/.local/share/agent-board/board.db"; door = "/run/ligand-board/key"; };
     sandbox_ro_paths = [ "~/.agents/skills" ];  # skills (docs/wire.md) are readable in sandboxes too
+    previews.address = "https://*.intentiondense.net";  # an agent's dev server in the browser, as p-<session>-<port>. (modules/tailnet-https)
     sandboxes = true;  # opt-in bwrap sessions with reviewed merge (enabled 2026-12-15 after six review rounds)
     providers.go = {
       type = "openai";

@@ -125,5 +125,13 @@ in
       name = "${name}.${domain}";
       value = mkVhost name services.${name};
     }) (builtins.attrNames services)
-  );
+  ) // {
+    # ligand's previews: what an agent's dev server shows, one name each (p-mossy-tern-5173.${domain}). Ligand itself decides who gets in.
+    # DNS: * A/AAAA -> tin's tailnet addresses; names with a record of their own keep it.
+    previews = mkVhost "previews" {
+      port = services.ligand.port;
+      websockets = true;
+      extra = services.ligand.extra;
+    } // { serverName = "~^p-[a-z0-9-]+\\.${builtins.replaceStrings [ "." ] [ "\\." ] domain}$"; };
+  };
 }
