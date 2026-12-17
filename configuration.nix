@@ -42,6 +42,7 @@
     ./modules/immich-storage
     ./modules/vastai
     ./modules/colab
+    ./modules/gpu-queues
     ./modules/cli-tools
     ./modules/audiostat
     ./modules/moment-marker
