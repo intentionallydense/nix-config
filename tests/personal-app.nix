@@ -53,6 +53,12 @@ pkgs.testers.runNixOSTest {
     });
     # The heavy parts aren't what is tried here.
     nixpkgs.overlays = [ (_: prev: { whisper-cpp = prev.hello; }) ];
+    # Just enough of T3 Code: the command that makes codes and lists sign-ins, and the sign-in itself.
+    systemd.services.t3 = {
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = { User = username; ExecStart = "${pkgs.python3}/bin/python3 ${./fake-t3.py} serve"; StateDirectory = "t3"; };
+    };
+    systemd.tmpfiles.rules = [ "L+ /home/${username}/.t3/runtime/versions/9/t3 - - - - ${pkgs.writeShellScript "t3" "exec ${pkgs.python3}/bin/python3 ${./fake-t3.py} \"$@\""}" ];
     # What tin has before the rebuild.
     systemd.services.old-home = {
       wantedBy = [ "personal-app-setup.service" ];
@@ -60,6 +66,7 @@ pkgs.testers.runNixOSTest {
       unitConfig.ConditionPathExists = "!/home/${username}/personal-app";
       serviceConfig = { Type = "oneshot"; RemainAfterExit = true; User = username; };
       script = ''
+        mkdir -p ~/.t3/userdata; echo '{"serverVersion":"9","origin":"http://100.65.236.26:3773"}' > ~/.t3/userdata/server-runtime.json
         mkdir -p ~/personal-app/{data/{health,push,ask,usage,gpu/queue/mica/old,drop/d1,camera/{outbox,photos/p1},articles},voice-notes,models}
         cd ~/personal-app
         cp -r --no-preserve=mode ${appSrc}/{server,web,tools} .
@@ -140,6 +147,17 @@ pkgs.testers.runNixOSTest {
         assert weft.succeed(f"{ssh} status").splitlines()[0] == good.splitlines()[0]
         for c in ("id", "cat /etc/passwd", "git-receive-pack /etc"): weft.fail(f"{ssh} '{c}'")
         tin.fail("ssh -i ${key}/k -o StrictHostKeyChecking=no personal-app-deploy@127.0.0.1 status")
+    with subtest("Ask's sign-in renews itself"):
+        tin.wait_for_unit("t3.service")
+        for n in (1, 2):
+            iodide("$(systemctl --user --global cat personal-app-signin-code | sed -n s/ExecStart=//p)")
+            assert iodide("cat /var/lib/t3/sessions.json").count("sessionId") == 1
+            iodide_fails("cat /var/lib/personal-app/data/ask/credential.json")
+            tin.succeed(f"grep -q token-{n} /var/lib/personal-app/data/ask/credential.json")
+        tin.succeed("touch /var/lib/t3/refuse")
+        iodide_fails("$(systemctl --user --global cat personal-app-signin-code | sed -n s/ExecStart=//p)")
+        tin.succeed("grep -q token-2 /var/lib/personal-app/data/ask/credential.json")
+        assert iodide("cat /var/lib/t3/sessions.json").count("sessionId") == 1
     with subtest("a reboot doesn't copy again"):
         tin.succeed("echo newer > /var/lib/personal-app/data/health/canary")
         tin.shutdown(); tin.start()

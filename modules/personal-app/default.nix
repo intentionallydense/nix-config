@@ -25,7 +25,7 @@
 #   /var/lib/personal-app       the app's own data (health, ask, letters, voice
 #                               notes, models). 0700: only the app's user.
 #   /srv/app-tray               what the app shares with the user's own helpers:
-#                               drop/, usage/, gpu/queue/, camera/. Default ACLs give
+#                               drop/, usage/, gpu/queue/, camera/, signin/. Default ACLs give
 #                               both sides access. Nothing private belongs here.
 #   /var/lib/personal-app-code  the code, owned by a third user. The app can read
 #                               it and not change it.
@@ -134,6 +134,68 @@ let
     '';
   };
 
+  # Ask's sign-in to T3 Code lasts 30 days, and T3 gives no way to extend one. So
+  # every ten days the user's side makes a code (good once, for 5 minutes) and
+  # leaves it in the tray; the app's side signs in with it; then the user's side
+  # ends the sign-ins before. The app never sees T3's files, the user never sees
+  # the app's sign-in.
+  signinUser = pkgs.writers.writePython3Bin "personal-app-signin-code" { flakeIgnore = [ "E501" ]; } ''
+    import json
+    import os
+    import subprocess
+    import time
+    from pathlib import Path
+
+    home = Path.home() / ".t3"
+    version = json.loads((home / "userdata/server-runtime.json").read_text())["serverVersion"]
+    t3 = str(home / "runtime/versions" / version / "t3")
+    label = "Tin Ask (personal-app) "  # server/ask.py
+
+
+    def auth(*args):
+        out = subprocess.run([t3, "auth", *args], check=True, capture_output=True, text=True, timeout=60).stdout
+        return json.loads(out) if "--json" in args else None
+
+
+    def signins():
+        return sorted((s for s in auth("session", "list", "--json") if ((s.get("client") or {}).get("label") or "").startswith(label)),
+                      key=lambda s: s["issuedAt"])
+
+
+    before = {s["sessionId"] for s in signins()}
+    code = auth("pairing", "create", "--scope", "orchestration:read", "--scope", "orchestration:operate",
+                "--ttl", "5m", "--label", "Tin Ask sign-in code", "--json")["credential"]
+    box = Path("${tray}/signin")
+    part = box / f".{os.getpid()}"
+    part.write_text(code)
+    part.rename(box / "code")
+    for _ in range(60):
+        time.sleep(3)
+        new = [s for s in signins() if s["sessionId"] not in before]
+        # written only once the app has tried the new one (ask.py checks it, then replaces the old)
+        if new and (box / "done").exists():
+            break
+    else:
+        (box / "code").unlink(missing_ok=True)
+        raise SystemExit("the app did not sign in; the sign-in from before still stands")
+    (box / "done").unlink()
+    for s in before:
+        auth("session", "revoke", s)
+    print(f"signed in until {new[-1]['expiresAt']}; ended {len(before)} from before")
+  '';
+  signinApp = pkgs.writeShellApplication {
+    name = "personal-app-signin";
+    runtimeInputs = [ pkgs.coreutils pkgs.python3 ];
+    text = ''
+      cd ${tray}/signin
+      rm -f done
+      c=$(cat code); rm -f code
+      # the code is worth nothing after this, so it may be seen in the process list
+      python3 -I ${current}/server/ask.py signin --data ${state}/data --code "$c"
+      touch done
+    '';
+  };
+
   # Runs once, before the first start: makes the folders and copies the data out of
   # the user's home. The old folder stays as it was, which is also the way back.
   # Only once, because it is root: later on the user can write in the tray, and
@@ -159,11 +221,11 @@ let
         if [ -d ${state}/data/$d ]; then mv ${state}/data/$d ${tray}/$d; else mkdir ${tray}/$d; fi
       done
       rm -rf ${tray}/camera/website # the publisher has its own clone
-      mkdir -p ${tray}/camera/{outbox,jobs,photos}
+      mkdir -p ${tray}/camera/{outbox,jobs,photos} ${tray}/signin
       chown -hR personal-app:personal-app ${state} ${tray}
       # Both sides may read and write everything below, whoever made it. The top
       # folder comes last: until then the user can't get in and swap anything.
-      for d in drop usage camera gpu; do
+      for d in drop usage camera gpu signin; do
         setfacl -R -P -m "u:${username}:rwX,u:personal-app:rwX" ${tray}/$d
         find ${tray}/$d -type d -exec setfacl -m "d:u:${username}:rwX,d:u:personal-app:rwX" {} +
       done
@@ -310,6 +372,40 @@ in
       wantedBy = [ "paths.target" ];
       after = [ "personal-app-setup.service" ];
       pathConfig.DirectoryNotEmpty = "${tray}/camera/outbox";
+    };
+
+    systemd.services.personal-app-signin = {
+      description = "personal-app: sign Ask in to T3 Code with the code in the tray";
+      serviceConfig = {
+        Type = "oneshot";
+        User = "personal-app";
+        ExecStart = "${signinApp}/bin/personal-app-signin";
+        ProtectHome = true;
+        ReadWritePaths = [ state tray ];
+        TimeoutStartSec = "2min";
+      } // import ../hardening.nix;
+    };
+    systemd.paths.personal-app-signin = {
+      wantedBy = [ "paths.target" ];
+      after = [ "personal-app-setup.service" ];
+      pathConfig.PathExists = "${tray}/signin/code";
+    };
+    systemd.user.services.personal-app-signin-code = {
+      description = "personal-app: a fresh T3 Code sign-in for Ask";
+      unitConfig.ConditionUser = username;
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${signinUser}/bin/personal-app-signin-code";
+      };
+    };
+    systemd.user.timers.personal-app-signin-code = {
+      description = "Ask's T3 Code sign-in, every ten days";
+      unitConfig.ConditionUser = username;
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = "*-*-01,11,21 05:20:00";
+        Persistent = true;
+      };
     };
   };
 }
