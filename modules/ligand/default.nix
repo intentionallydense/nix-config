@@ -25,8 +25,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "b087fd5b20aae3ec358a168fc246c0858c2f3e48";
-    hash = "sha256-czOM9odFzulJEzVZypioOJi2P9Rpmfg53CZrSVuy/is=";
+    rev = "62065eb73b524fd4f51491a605ca2e897bd7533c";
+    hash = "sha256-zJsSan5YhU0Fjm/bXatB8OvLebtKJwfzdP8gOAsO584=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
