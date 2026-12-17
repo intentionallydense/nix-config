@@ -137,9 +137,9 @@ pkgs.testers.runNixOSTest {
         tin.fail("su -s /bin/sh grokbot -c 'touch /srv/grokbot/share/reading-list/text/x'")
     with subtest("deploys"):
         weft.succeed("install -m 600 ${key}/k /root/k")
-        ssh = "ssh -i /root/k -o StrictHostKeyChecking=no personal-app-deploy@100.65.236.26"
+        ssh = "ssh -i /root/k -o BatchMode=yes -o StrictHostKeyChecking=no personal-app-deploy@100.65.236.26"
         weft.succeed("cp -r --no-preserve=mode ${appSrc} /root/a && cd /root/a && git init -q -b master && git config user.email a@b && git config user.name a && echo hello > web/new.txt && git add -A && git commit -qm one")
-        push = "cd /root/a && GIT_SSH_COMMAND='ssh -i /root/k -o StrictHostKeyChecking=no' git push personal-app-deploy@100.65.236.26:app master 2>&1"
+        push = "cd /root/a && GIT_SSH_COMMAND='ssh -i /root/k -o BatchMode=yes -o StrictHostKeyChecking=no' git push personal-app-deploy@100.65.236.26:app master 2>&1"
         out = weft.execute(push)[1]; assert "live: " in out, out
         phone.succeed(f"curl -sf {url}/new.txt | grep -q hello")
         good = weft.succeed(f"{ssh} status")
@@ -150,7 +150,7 @@ pkgs.testers.runNixOSTest {
         weft.execute(push); phone.succeed(f"curl -sf {url}/api/health")
         assert weft.succeed(f"{ssh} status").splitlines()[0] == good.splitlines()[0]
         for c in ("id", "cat /etc/passwd", "git-receive-pack /etc"): weft.fail(f"{ssh} '{c}'")
-        tin.fail("ssh -i ${key}/k -o StrictHostKeyChecking=no personal-app-deploy@127.0.0.1 status")
+        tin.fail("ssh -i ${key}/k -o BatchMode=yes -o StrictHostKeyChecking=no personal-app-deploy@127.0.0.1 status")
     with subtest("Ask's sign-in renews itself"):
         tin.wait_for_unit("t3.service")
         for n in (1, 2):
