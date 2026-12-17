@@ -113,6 +113,13 @@ in
     group = config.services.nginx.group;
   };
 
+  security.acme.certs."wildcard.preview.${domain}" = {
+    domain = "*.preview.${domain}";
+    dnsProvider = "porkbun";
+    environmentFile = config.sops.templates."acme-porkbun-env".path;
+    group = config.services.nginx.group;
+  };
+
   sops.secrets.porkbun_api_key = { };
   sops.secrets.porkbun_secret_api_key = { };
   sops.templates."acme-porkbun-env".content = ''
@@ -126,12 +133,12 @@ in
       value = mkVhost name services.${name};
     }) (builtins.attrNames services)
   ) // {
-    # ligand's previews: what an agent's dev server shows, one name each (p-mossy-tern-5173.${domain}). Ligand itself decides who gets in.
-    # DNS: * A/AAAA -> tin's tailnet addresses; names with a record of their own keep it.
+    # ligand's previews: what an agent's dev server shows, one name each (p-mossy-tern-5173.preview.${domain}). Ligand itself decides who gets in.
+    # DNS: *.preview A/AAAA -> tin's tailnet addresses. A level of its own, so that no other name under ${domain} is touched.
     previews = mkVhost "previews" {
       port = services.ligand.port;
       websockets = true;
       extra = services.ligand.extra;
-    } // { serverName = "~^p-[a-z0-9-]+\\.${builtins.replaceStrings [ "." ] [ "\\." ] domain}$"; };
+    } // { useACMEHost = "wildcard.preview.${domain}"; serverName = "~^p-[a-z0-9-]+\\.preview\\.${builtins.replaceStrings [ "." ] [ "\\." ] domain}$"; };
   };
 }
