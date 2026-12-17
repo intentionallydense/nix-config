@@ -43,6 +43,7 @@
     ./modules/vastai
     ./modules/colab
     ./modules/gpu-queues
+    ./modules/t3code
     ./modules/cli-tools
     ./modules/audiostat
     ./modules/moment-marker
