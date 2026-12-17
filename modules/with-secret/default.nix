@@ -6,7 +6,7 @@
 # that uses tin's host SSH key (already a sops recipient) against the deployed
 # secrets file in the store. sudo decides which keys need a password:
 #   - agentKeys below: NOPASSWD, so agents can still use them (the Claude Code
-#     hook in ~/.claude/hooks/secret-guard.py still asks per use);
+#     hook, modules/agent-hooks/secret-guard.py, still asks per use);
 #   - every other key (backups, DNS, VPN, service creds): only from the admin
 #     account (modules/admin-account) with its sudo password; ${username} has no
 #     wheel, so an agent or a compromised user process can't reach them.

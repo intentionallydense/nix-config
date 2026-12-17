@@ -33,6 +33,7 @@
     ./modules/tailscale-sandbox
     ./modules/nix-build-network
     ./modules/usage-report
+    ./modules/agent-hooks
     ./modules/nix-ld
     ./modules/antigravity-acp
     ./modules/uv-cooldown
