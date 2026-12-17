@@ -4,8 +4,8 @@
 # only the service, not the program. The service starts whichever version T3
 # last switched to (service-state.json), so an update needs no rebuild.
 #
-# Update from the app. `t3 update` in a terminal also works, but replaces the
-# link below with a service file of its own; the next rebuild puts it back.
+# Update from the app. `t3 update` in a terminal hasn't been tried with this
+# setup: it may write a service file of its own over the link below.
 #
 # It listens on tin's tailnet address only. Signing in a device: `t3 pair`.
 #
