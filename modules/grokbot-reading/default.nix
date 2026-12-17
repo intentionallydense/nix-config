@@ -10,7 +10,7 @@
 # In (reading-import, every 15 min): grokbot writes any number of *.json files
 #   to /srv/grokbot/share/reading-suggestions/. The importer is a
 #   DynamicUser that sees only that directory and may only connect to
-#   localhost. It takes https URLs plus a one-line note (no count limit: the
+#   tin itself. It takes https URLs plus a one-line note (no count limit: the
 #   user vets each one) and POSTs them to personal-app's /api/suggestions. Nothing is fetched
 #   then: the reading page's Suggested tab shows each URL as plain text, and
 #   tin fetches a page only once the user taps Add (it then becomes an
@@ -24,8 +24,8 @@
 # Used by: tin.
 { pkgs, username, ... }:
 let
-  articles = "/home/${username}/personal-app/data/articles";
-  suggestions = "/home/${username}/personal-app/data/suggestions";
+  articles = "/var/lib/personal-app/data/articles";
+  suggestions = "/var/lib/personal-app/data/suggestions";
   share = "/srv/grokbot/share";
   outDir = "${share}/reading-list";
   inDir = "${share}/reading-suggestions";
@@ -76,7 +76,8 @@ let
 in
 {
   systemd.tmpfiles.rules = [
-    "d ${outDir} 2750 ${username} grokshare -" # grokbot reads, can't write
+    "d ${outDir} 2750 personal-app grokshare -" # grokbot reads, can't write
+    "Z ${outDir} - personal-app grokshare -" # was the user's until 2026-12
     "d ${inDir} 2770 grokbot grokshare -" # grokbot writes
   ];
 
@@ -84,11 +85,13 @@ in
     description = "Copy the reading list into grokbot's share";
     serviceConfig = {
       Type = "oneshot";
-      User = username;
+      User = "personal-app"; # the articles are in the app's own folder
       Group = "grokshare";
       UMask = "0027";
       ExecStart = "${exportScript} ${articles} ${suggestions}/suggestions.json ${outDir} ${readme}";
-      ProtectHome = "tmpfs";
+      ProtectHome = true;
+      # Of the app's folder, only these two.
+      TemporaryFileSystem = "/var/lib/personal-app:ro,mode=0755";
       BindReadOnlyPaths = [ articles "-${suggestions}" ]; # suggestions/ appears on first use
       ReadWritePaths = [ outDir ];
       PrivateNetwork = true;
@@ -105,13 +108,13 @@ in
       DynamicUser = true;
       SupplementaryGroups = [ "grokshare" ];
       StateDirectory = "reading-import";
-      ExecStart = "${importScript} ${inDir} /var/lib/reading-import http://127.0.0.1:8796/api/suggestions";
+      ExecStart = "${importScript} ${inDir} /var/lib/reading-import https://app.intentiondense.net/api/suggestions";
       ProtectHome = true;
       # Only the suggestions directory, read-only; the rest of /srv is hidden.
       TemporaryFileSystem = "/srv";
       BindReadOnlyPaths = [ inDir ];
       IPAddressDeny = "any";
-      IPAddressAllow = "localhost";
+      IPAddressAllow = [ "localhost" "100.65.236.26" ]; # the resolver, and nginx under tin's tailnet address
       MemoryMax = "256M";
       TimeoutStartSec = 300; # a oneshot's run time is its start time
     } // import ../hardening.nix // {

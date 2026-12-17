@@ -73,7 +73,10 @@ in
       "/srv/media/music"
       # Research projects: code, reports, derived results, GPU-run outputs.
       "/home/iodide/projects"
-      # Tin iPhone app: code and voice notes (models/ is re-downloadable).
+      # personal-app: its own data, and what it shares with the user's helpers
+      # (models/ is re-downloadable, the code is on GitHub).
+      "/var/lib/personal-app"
+      "/srv/app-tray"
       "/home/iodide/personal-app"
     ];
     exclude = [
@@ -88,6 +91,7 @@ in
       "node_modules"
       ".cache"
       "/home/iodide/personal-app/models"
+      "/var/lib/personal-app/models"
     ];
 
     pruneOpts = [

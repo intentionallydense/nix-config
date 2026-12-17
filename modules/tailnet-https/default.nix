@@ -29,7 +29,28 @@ let
     deny all;
   '';
 
-  # name -> { port, extra nginx config for location / }
+  # personal-app has no login, so without this any program on tin could ask it for
+  # the Health data or the voice notes. (The smaller services under the same name
+  # don't get it: the agents on tin use those.)
+  notTin = ''
+    deny 100.65.236.26;
+    deny fd7a:115c:a1e0::635:ec1b;
+  '' + tailnetOnly;
+  # What tin's own helpers may still send it: they can post here, not read.
+  fromTin = {
+    "= /api/suggestions" = postOnly; # modules/grokbot-reading
+    "= /api/notify" = postOnly; # usage-report's alerts
+  };
+  postOnly = {
+    proxyPass = services.app.upstream;
+    extraConfig = ''
+      limit_except POST {
+        ${notTin}
+      }
+    '';
+  };
+
+  # name -> { port or upstream, extra nginx config for location / }
   services = {
     photos = {
       port = 2283; # Immich
@@ -44,8 +65,8 @@ let
       port = 4533; # Navidrome
     };
     app = {
-      port = 8796; # personal-app (modules/personal-app)
-      extra = ''
+      upstream = "http://unix:/run/personal-app.sock"; # personal-app (modules/personal-app)
+      extra = notTin + ''
         client_max_body_size 200M; # voice-note uploads
       '';
     };
@@ -98,11 +119,11 @@ let
     extraConfig = tailnetOnly;
     locations = {
       "/" = {
-        proxyPass = "http://${svc.host or "127.0.0.1"}:${toString svc.port}";
+        proxyPass = svc.upstream or "http://127.0.0.1:${toString svc.port}";
         proxyWebsockets = svc.websockets or false;
         extraConfig = svc.extra or "";
       };
-    } // (if name == "app" then mountLocations else { });
+    } // (if name == "app" then mountLocations // fromTin else { });
   };
 in
 {

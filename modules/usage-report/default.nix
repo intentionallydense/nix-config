@@ -2,8 +2,8 @@
 # Usage tile in personal-app, plus an alert when another machine's reporter has
 # gone quiet. (mica and weft report theirs over the app's API.)
 #
-# The script lives in ~/personal-app/tools, next to the tile that reads it, and
-# is used as it is there: no rebuild for a change to it. A user service,
+# The script lives in ~/personal-app/tools (the user's copy of the app's code)
+# and is used as it is there: no rebuild for a change to it. A user service,
 # because it reads ~/.claude. It was a hand-made unit in ~/.config/systemd/user
 # until 2026-12.
 #
@@ -11,6 +11,7 @@
 { pkgs, username, ... }:
 let
   app = "/home/${username}/personal-app";
+  tray = "/srv/app-tray"; # modules/personal-app
 in
 {
   systemd.user.services.usage-report = {
@@ -18,7 +19,7 @@ in
     unitConfig.ConditionUser = username;
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${pkgs.python3}/bin/python3 -I ${app}/tools/usage-report.py --source claude --reporter tin --alert --watch-dir ${app}/data/usage --out ${app}/data/usage/tin.json";
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${app}/tools/usage-report.py --source claude --reporter tin --alert --watch-dir ${tray}/usage --out ${tray}/usage/tin.json";
     };
     path = [
       "/run/wrappers"
