@@ -24,7 +24,7 @@ pkgs.testers.runNixOSTest {
   name = "personal-app";
   node.pkgsReadOnly = false;
   node.specialArgs = { inherit username; };
-  nodes.tin = { lib, config, ... }: {
+  nodes.tin = { lib, config, ... }: let t3 = pkgs.writeShellScript "t3" "exec ${pkgs.python3}/bin/python3 ${./fake-t3.py} \"$@\""; in {
     imports = [
       (addr "100.65.236.26" "fd7a:115c:a1e0::635:ec1b")
       sops-nix.nixosModules.sops
@@ -58,7 +58,6 @@ pkgs.testers.runNixOSTest {
       wantedBy = [ "multi-user.target" ];
       serviceConfig = { User = username; ExecStart = "${pkgs.python3}/bin/python3 ${./fake-t3.py} serve"; StateDirectory = "t3"; };
     };
-    systemd.tmpfiles.rules = [ "L+ /home/${username}/.t3/runtime/versions/9/t3 - - - - ${pkgs.writeShellScript "t3" "exec ${pkgs.python3}/bin/python3 ${./fake-t3.py} \"$@\""}" ];
     # What tin has before the rebuild.
     systemd.services.old-home = {
       wantedBy = [ "personal-app-setup.service" ];
@@ -66,7 +65,7 @@ pkgs.testers.runNixOSTest {
       unitConfig.ConditionPathExists = "!/home/${username}/personal-app";
       serviceConfig = { Type = "oneshot"; RemainAfterExit = true; User = username; };
       script = ''
-        mkdir -p ~/.t3/userdata; echo '{"serverVersion":"9","origin":"http://100.65.236.26:3773"}' > ~/.t3/userdata/server-runtime.json
+        mkdir -p ~/.t3/userdata ~/.t3/runtime/versions/9; ln -s ${t3} ~/.t3/runtime/versions/9/t3; echo '{"serverVersion":"9","origin":"http://100.65.236.26:3773"}' > ~/.t3/userdata/server-runtime.json
         mkdir -p ~/personal-app/{data/{health,push,ask,usage,gpu/queue/mica/old,drop/d1,camera/{outbox,photos/p1},articles},voice-notes,models}
         cd ~/personal-app
         cp -r --no-preserve=mode ${appSrc}/{server,web,tools} .
@@ -94,6 +93,8 @@ pkgs.testers.runNixOSTest {
     phone.wait_for_unit("multi-user.target", timeout=1800)
     weft.wait_for_unit("multi-user.target", timeout=1800)
 
+    with subtest("no circles in the start order"):
+        tin.fail("journalctl -b -o cat | grep -i 'ordering cycle'")
     with subtest("the phone gets in, over both addresses"):
         phone.wait_until_succeeds(f"curl -sf {url}/api/health", timeout=300)
         phone.succeed(f"curl -sf -6 {url}/api/usage | grep -q old")

@@ -206,9 +206,14 @@ let
     text = ''
       [ ! -e ${state}/.ready ] || exit 0
 
+      if [ ! -d ${home}/data ] || [ ! -d ${home}/server ]; then
+        echo "nothing to start from: ${home} has no data/ and server/ (after a loss, restore them there first)" >&2
+        exit 1
+      fi
+
       rm -rf ${state}/data ${state}/voice-notes ${state}/models
       mkdir -p ${state}/data
-      [ ! -d ${home}/data ] || cp -a ${home}/data/. ${state}/data/
+      cp -a ${home}/data/. ${state}/data/
       for d in voice-notes models; do
         [ ! -d ${home}/$d ] || cp -a ${home}/$d ${state}/$d
         mkdir -p ${state}/$d
@@ -370,7 +375,6 @@ in
     };
     systemd.paths.personal-app-blog-publish = {
       wantedBy = [ "paths.target" ];
-      after = [ "personal-app-setup.service" ];
       pathConfig.DirectoryNotEmpty = "${tray}/camera/outbox";
     };
 
@@ -387,7 +391,6 @@ in
     };
     systemd.paths.personal-app-signin = {
       wantedBy = [ "paths.target" ];
-      after = [ "personal-app-setup.service" ];
       pathConfig.PathExists = "${tray}/signin/code";
     };
     systemd.user.services.personal-app-signin-code = {
