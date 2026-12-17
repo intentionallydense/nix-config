@@ -140,7 +140,7 @@ pkgs.testers.runNixOSTest {
         ssh = "ssh -i /root/k -o StrictHostKeyChecking=no personal-app-deploy@100.65.236.26"
         weft.succeed("cp -r --no-preserve=mode ${appSrc} /root/a && cd /root/a && git init -q -b master && git config user.email a@b && git config user.name a && echo hello > web/new.txt && git add -A && git commit -qm one")
         push = "cd /root/a && GIT_SSH_COMMAND='ssh -i /root/k -o StrictHostKeyChecking=no' git push personal-app-deploy@100.65.236.26:app master 2>&1"
-        assert "live: " in weft.succeed(push)
+        out = weft.execute(push)[1]; assert "live: " in out, out
         phone.succeed(f"curl -sf {url}/new.txt | grep -q hello")
         good = weft.succeed(f"{ssh} status")
         weft.succeed("cd /root/a && sed -i '1i raise SystemExit(3)' server/app.py && git commit -qam broken")

@@ -292,6 +292,7 @@ in
     ];
 
     # The deploy user may restart the app, nothing else.
+    security.polkit.enable = true;
     security.polkit.extraConfig = ''
       polkit.addRule(function(action, subject) {
         if (action.id == "org.freedesktop.systemd1.manage-units" &&
