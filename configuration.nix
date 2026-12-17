@@ -32,6 +32,7 @@
     ./modules/grokbot-reading
     ./modules/tailscale-sandbox
     ./modules/nix-build-network
+    ./modules/usage-report
     ./modules/nix-ld
     ./modules/antigravity-acp
     ./modules/uv-cooldown
@@ -116,6 +117,11 @@
     # the data-root in /proc/self/mountinfo (the /etc/hosts, /etc/hostname and
     # /etc/resolv.conf binds), so keep it at the stock path, not under /home.
     "d /var/lib/docker 0710 ${username} users -"
+    # The libraries: group media may write, new files keep the group (setgid), and
+    # only a file's owner deletes it (sticky). "z" changes what exists and creates
+    # nothing, so a missing volume stays noticeable.
+    "z /srv/media/music 3775 ${username} media -"
+    "z /srv/media/books 3775 ${username} media -"
   ];
 
   programs.fish.enable = true;
