@@ -31,6 +31,7 @@
     ./modules/update-status
     ./modules/grokbot-reading
     ./modules/tailscale-sandbox
+    ./modules/nix-build-network
     ./modules/nix-ld
     ./modules/antigravity-acp
     ./modules/uv-cooldown
