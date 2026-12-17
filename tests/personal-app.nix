@@ -75,7 +75,6 @@ pkgs.testers.runNixOSTest {
   nodes.weft = { ... }: { imports = [ (addr "100.117.80.38" "fd7a:115c:a1e0::3") ]; };
 
   testScript = ''
-    import json
     url = "https://app.intentiondense.net"
     def code(m, path, *a, user="root"):
         return m.succeed(f"su -s /bin/sh {user} -c \"curl -s -o /dev/null -w '%{{http_code}}' {' '.join(a)} {url}{path}\" || true").strip()
