@@ -72,11 +72,11 @@ let
 
   colab-cli = py.buildPythonApplication rec {
     pname = "google-colab-cli";
-    version = "0.8.0";
+    version = "0.8.1";
     format = "wheel";
     src = pkgs.fetchurl {
       url = "https://files.pythonhosted.org/packages/py3/g/google_colab_cli/google_colab_cli-${version}-py3-none-any.whl";
-      sha256 = "5e623d0b34e6efa84ea81571d0cec60099e06aebe7ea345ec62f53e810da2ec1";
+      sha256 = "ea7cb8a6a2ec33ac02394dc7be8acd11ca1f31444e1fa529813e8298a1d0b29e";
     };
     dependencies = with py; [
       click
