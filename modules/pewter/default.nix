@@ -44,7 +44,7 @@
 # before restic, or stop the unit. Not wired up in this draft.
 #
 # Used by: tin (draft).
-{ config, lib, ... }:
+{ config, lib, pkgs, ... }:
 let
   domain = "intentiondense.net"; # only for the host name and tin's wildcard cert
   host = "pewter.${domain}";
@@ -61,6 +61,10 @@ let
   '';
 
   upstream = "http://127.0.0.1:${toString port}";
+
+  # Mica's web client (pewter repo web/, 46ee49e): Cinny with Pewter/Stannum themes, served at /.
+  pewterWeb = pkgs.callPackage ./web/package.nix { };
+  pewterWebNginx = import ./web/nginx.nix { inherit pewterWeb upstream; };
 
   # Mica #517: CSP default-src 'none'; img-src 'self'; media-src 'self'. The rest are the
   # directives Continuwuity already sends on every response (src/router/layers.rs), kept so
@@ -191,7 +195,6 @@ in
       # Explicit for /_continuwuity/ (its account/register page) so it stays 404 even after
       # Cinny is served at / later (Mica #529). ^~ beats regex locations.
       "^~ /_continuwuity/".return = "404";
-      "/".return = "404";
-    };
+    } // pewterWebNginx.locations; # "/" = Cinny (SPA), /assets/, /.well-known/matrix/ (proxied)
   };
 }
