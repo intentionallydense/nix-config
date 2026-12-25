@@ -517,7 +517,7 @@ in
         ExecStart = lib.concatStringsSep " " [
           "${pkgs.python3}/bin/python3 -I ${current}/server/app.py"
           "--data ${state}/data --notes ${state}/voice-notes --tray ${tray}"
-          "--model ${state}/models/ggml-small.en.bin --web ${current}/web"
+          "--model ${pkgs.callPackage ../whisper-model.nix { }} --web ${current}/web"
         ];
         LoadCredential = "apns_key:${config.sops.secrets.apns_key.path}";
         Restart = "on-failure";

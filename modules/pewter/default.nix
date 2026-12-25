@@ -66,6 +66,12 @@ let
   pewterWeb = pkgs.callPackage ./web/package.nix { };
   pewterWebNginx = import ./web/nginx.nix { inherit pewterWeb upstream; };
 
+  # Mica a1959d5: Matrix-authed voice-to-text for the web client's mic button (/_pewter/transcribe,
+  # proxied by web/nginx.nix). Stdlib-only daemon, vendored from the pewter repo
+  # (server/waker/transcribe.py). Same model as Stannum (../whisper-model.nix).
+  transcribePort = 6169;
+  whisperModel = pkgs.callPackage ../whisper-model.nix { };
+
   # Mica #517: CSP default-src 'none'; img-src 'self'; media-src 'self'. The rest are the
   # directives Continuwuity already sends on every response (src/router/layers.rs), kept so
   # replacing its header doesn't loosen anything else.
@@ -203,5 +209,34 @@ in
       # Cinny is served at / later (Mica #529). ^~ beats regex locations.
       "^~ /_continuwuity/".return = "404";
     } // pewterWebNginx.locations; # "/" = Cinny (SPA), /assets/, /.well-known/matrix/ (proxied)
+  };
+
+  systemd.services.pewter-transcribe = {
+    description = "Pewter voice-to-text (whisper.cpp), callers verified via Continuwuity whoami";
+    after = [ "network.target" "continuwuity.service" ];
+    wantedBy = [ "multi-user.target" ];
+    path = [ pkgs.ffmpeg-headless pkgs.whisper-cpp ];
+    environment.PYTHONUNBUFFERED = "1";
+    serviceConfig = {
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${./transcribe.py} --homeserver ${upstream} --model ${whisperModel} --listen 127.0.0.1:${toString transcribePort} --threads 4";
+      DynamicUser = true;
+      Restart = "on-failure";
+      RestartSec = 10;
+      Nice = 10; # CPU-heavy; everything else first
+      MemoryMax = "3G";
+      PrivateTmp = true;
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      PrivateDevices = true;
+      NoNewPrivileges = true;
+      CapabilityBoundingSet = "";
+      ProtectKernelTunables = true;
+      ProtectKernelModules = true;
+      ProtectControlGroups = true;
+      RestrictAddressFamilies = [ "AF_INET" "AF_INET6" "AF_UNIX" ];
+      RestrictNamespaces = true;
+      LockPersonality = true;
+      SystemCallArchitectures = "native";
+    };
   };
 }
