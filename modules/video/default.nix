@@ -119,6 +119,21 @@ lib.mkMerge [
       enable = true;
       settings = arrSettings "prowlarr";
     };
+    # FlareSolverr: a headless Chromium that gets past Cloudflare's "Just a
+    # moment..." check, which several public indexers (EZTV, apibay) show
+    # tin's datacenter address. Prowlarr uses it as an indexer proxy for
+    # indexers tagged "flaresolverr" (Settings -> Indexers in Prowlarr).
+    # Loopback only; it renders untrusted pages, so it stays in the upstream
+    # module's DynamicUser sandbox. MemoryMax: Chromium, kept in bounds.
+    services.flaresolverr = {
+      enable = true;
+      port = 8191;
+    };
+    systemd.services.flaresolverr = {
+      environment.HOST = "127.0.0.1";
+      serviceConfig.MemoryMax = "1G";
+    };
+
     systemd.services.radarr = mediaWriter;
     systemd.services.sonarr = mediaWriter;
 

@@ -45,6 +45,7 @@ let
     { pname = "radarr"; exposure = "outbound"; role = "film library manager"; }
     { pname = "sonarr"; exposure = "outbound"; role = "TV library manager"; }
     { pname = "prowlarr"; exposure = "outbound"; role = "indexer manager (fetches untrusted sites)"; }
+    { pname = "flaresolverr"; exposure = "outbound"; role = "headless Chromium for Prowlarr past Cloudflare (renders untrusted pages)"; }
     { pname = "postgresql"; exposure = "local"; role = "database (Immich, Synapse)"; }
     { pname = "redis"; exposure = "local"; role = "Immich cache"; }
     { pname = "lego"; exposure = "outbound"; role = "ACME certificates"; }
