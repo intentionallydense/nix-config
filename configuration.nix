@@ -49,6 +49,7 @@
     ./modules/moment-marker
     ./modules/iridium
     ./modules/ligand
+    ./modules/pewter
   ];
 
   networking.hostName = hostname;
