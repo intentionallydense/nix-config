@@ -1,4 +1,4 @@
-# Real HTTPS names for the tailnet services: photos./music./books./app./ligand.
+# Real HTTPS names for the tailnet services: photos./music./books./watch./arr./app./ligand.
 # intentiondense.net, plus app.intentiondense.net/{board,forecasts,loom,shelf,moments}/ (appMounts).
 # Public DNS points these names at tin's TAILNET addresses
 # (100.65.236.26 / fd7a:115c:a1e0::635:ec1b), so they only resolve to something
@@ -84,6 +84,35 @@ let
         client_max_body_size 500M; # ebook uploads from the web UI
       '';
     };
+    watch = {
+      port = 8096; # Jellyfin (modules/video)
+      websockets = true; # SyncPlay and the dashboard's live updates
+      extra = ''
+        proxy_buffering off; # streaming
+      '';
+    };
+    # Radarr, Sonarr, Prowlarr and qBittorrent (modules/video), one path each.
+    # The three *arrs run with a matching urlbase, so the prefix is passed on;
+    # qBittorrent has none, so nginx strips it (the qBittorrent wiki's recipe).
+    # One origin for the four: they're all the same admin's tools.
+    arr.locations = {
+      "= /".return = "302 /radarr/";
+      "/radarr" = { proxyPass = "http://127.0.0.1:7878"; proxyWebsockets = true; };
+      "/sonarr" = { proxyPass = "http://127.0.0.1:8989"; proxyWebsockets = true; };
+      "/prowlarr" = { proxyPass = "http://127.0.0.1:9696"; proxyWebsockets = true; };
+      "= /qbittorrent".return = "301 /qbittorrent/";
+      "/qbittorrent/" = {
+        proxyPass = "http://10.200.200.2:8080/";
+        recommendedProxySettings = false; # it wants Host = its own address
+        extraConfig = ''
+          proxy_http_version 1.1;
+          proxy_set_header Host $proxy_host;
+          proxy_set_header X-Forwarded-Host $http_host;
+          proxy_set_header X-Forwarded-For $remote_addr;
+          proxy_cookie_path / "/; Secure";
+        '';
+      };
+    };
   };
 
   # Smaller services mounted under app.${domain}/<name>/ (since 2026-11-03;
@@ -117,7 +146,7 @@ let
     forceSSL = true;
     useACMEHost = certName;
     extraConfig = tailnetOnly;
-    locations = {
+    locations = svc.locations or {
       "/" = {
         proxyPass = svc.upstream or "http://127.0.0.1:${toString svc.port}";
         proxyWebsockets = svc.websockets or false;

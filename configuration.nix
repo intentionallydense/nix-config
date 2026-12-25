@@ -14,6 +14,7 @@
     ./fish.nix
     ./modules/music
     ./modules/books
+    ./modules/video
     ./modules/mullvad-egress
     ./modules/alerts
     ./modules/slskd-watchdog
