@@ -73,16 +73,16 @@ let
 
   # Radarr/Sonarr/Prowlarr: loopback only, under a path on arr.${domain}, and
   # always asking for a login (nginx's requests come from 127.0.0.1, which the
-  # default "disabled for local addresses" would wave through).
+  # default "disabled for local addresses" would wave through). The method is
+  # left to the first-run screen, where the login is created: forcing
+  # method = Forms here skipped that screen and left no user to log in as
+  # (2026-12-25).
   arrSettings = name: {
     server = {
       bindaddress = "127.0.0.1";
       urlbase = "/${name}";
     };
-    auth = {
-      method = "Forms";
-      required = "Enabled";
-    };
+    auth.required = "Enabled";
   };
 
   mediaWriter = {
