@@ -161,6 +161,13 @@ in
   services.nginx.virtualHosts.${host} = {
     forceSSL = true;
     useACMEHost = "wildcard.${domain}"; # cert from modules/tailnet-https
+    # 443 for everyone on the tailnet; 8448 too, so grokbot (tag:lab) can be granted Pewter alone in the
+    # Tailscale ACLs (grokbot -> tin:8448) without reaching the other vhosts on :443. The public
+    # firewall never opens 8448; tailscale0 is trusted, so only the ACLs decide who gets it.
+    listen = map (a: a // { ssl = true; }) [
+      { addr = "0.0.0.0"; port = 443; } { addr = "[::]"; port = 443; }
+      { addr = "0.0.0.0"; port = 8448; } { addr = "[::]"; port = 8448; }
+    ] ++ [ { addr = "0.0.0.0"; port = 80; } { addr = "[::]"; port = 80; } ];
     extraConfig = tailnetOnly;
 
     locations = {
