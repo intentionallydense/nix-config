@@ -1,4 +1,4 @@
-# Real HTTPS names for the tailnet services: photos./music./books./watch./arr./app./ligand.
+# Real HTTPS names for the tailnet services: photos./music./books./jellyfin./arr./app./ligand.
 # intentiondense.net, plus app.intentiondense.net/{board,forecasts,loom,shelf,moments}/ (appMounts).
 # Public DNS points these names at tin's TAILNET addresses
 # (100.65.236.26 / fd7a:115c:a1e0::635:ec1b), so they only resolve to something
@@ -84,7 +84,7 @@ let
         client_max_body_size 500M; # ebook uploads from the web UI
       '';
     };
-    watch = {
+    jellyfin = {
       port = 8096; # Jellyfin (modules/video)
       websockets = true; # SyncPlay and the dashboard's live updates
       extra = ''

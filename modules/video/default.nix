@@ -1,7 +1,7 @@
 # Films and TV: Jellyfin to watch, Radarr (films) and Sonarr (TV) to find and
 # file, Prowlarr to keep the indexer list, qBittorrent to download.
 #
-#   https://watch.intentiondense.net        Jellyfin           127.0.0.1:8096
+#   https://jellyfin.intentiondense.net     Jellyfin           127.0.0.1:8096
 #   https://arr.intentiondense.net/radarr/   Radarr             127.0.0.1:7878
 #   https://arr.intentiondense.net/sonarr/   Sonarr             127.0.0.1:8989
 #   https://arr.intentiondense.net/prowlarr/ Prowlarr           127.0.0.1:9696
@@ -42,7 +42,7 @@
 #   - a second Mullvad device (one WireGuard key can't serve two tunnels at
 #     once, and "Classy Boar" is slskd's); its private key in sops as
 #     `wireguard/media`, and the in-tunnel addresses Mullvad assigns it below.
-#   - DNS: watch. and arr.intentiondense.net A/AAAA -> tin's tailnet addresses.
+#   - DNS: jellyfin. and arr.intentiondense.net A/AAAA -> tin's tailnet addresses.
 #
 # Used by: tin.
 { config, lib, pkgs, username, ... }:
