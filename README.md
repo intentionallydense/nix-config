@@ -10,8 +10,12 @@ follows the periodic table: hosts are group 14, usernames are group 17 halides.
 ## What runs here
 
 - **Immich** — photo library (inlined in `configuration.nix`)
-- **Navidrome / slskd / music-shelf** — music streaming, Soulseek (egress via
-  Mullvad wireproxy), search UI (`modules/music`, `modules/mullvad-egress`)
+- **Navidrome / slskd / music-shelf** — music streaming, Soulseek, search UI
+  (`modules/music`)
+- **Jellyfin / Radarr / Sonarr / Prowlarr / qBittorrent** — films and TV
+  (`modules/video`)
+- **AirVPN namespace** — slskd and qBittorrent's only way out, with forwarded
+  ports (`modules/vpn-namespace`)
 - **Calibre-Web** — books (`modules/books`)
 - **Synapse + mautrix-signal** — Matrix homeserver + Signal bridge; the one
   service exposed on the public NIC, 80/443 (`modules/matrix`)

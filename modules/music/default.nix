@@ -143,7 +143,7 @@ in
   # Credentials managed by sops-nix (see sops.templates above).
   services.slskd = {
     enable = true;
-    # The web UI is tailnet-only; Soulseek uses the Mullvad SOCKS5 proxy.
+    # The web UI is tailnet-only; Soulseek goes through AirVPN (modules/vpn-namespace).
     openFirewall = false;
     domain = null; # No nginx reverse proxy — accessed directly over Tailscale
     environmentFile = config.sops.templates."slskd-env".path;

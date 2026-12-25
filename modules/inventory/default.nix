@@ -38,8 +38,13 @@ let
     { pname = "navidrome"; exposure = "tailnet"; role = "music server"; }
     { pname = "calibre-web"; exposure = "tailnet"; role = "ebook server"; }
     { pname = "calibre"; exposure = "local"; role = "ebook conversion"; }
-    { pname = "slskd"; exposure = "outbound"; role = "Soulseek client, via Mullvad"; }
-    { pname = "wireproxy"; exposure = "outbound"; role = "Mullvad WireGuard tunnel"; }
+    { pname = "slskd"; exposure = "internet"; role = "Soulseek client, in the AirVPN namespace (forwarded port, parses untrusted peers)"; }
+    { pname = "qbittorrent-nox"; exposure = "internet"; role = "BitTorrent client, in the AirVPN namespace (forwarded port, parses untrusted peers)"; }
+    { pname = "wireguard-tools"; exposure = "local"; role = "sets up the AirVPN tunnel (modules/vpn-namespace)"; }
+    { pname = "jellyfin"; exposure = "tailnet"; role = "video server (parses untrusted media files)"; }
+    { pname = "radarr"; exposure = "outbound"; role = "film library manager"; }
+    { pname = "sonarr"; exposure = "outbound"; role = "TV library manager"; }
+    { pname = "prowlarr"; exposure = "outbound"; role = "indexer manager (fetches untrusted sites)"; }
     { pname = "postgresql"; exposure = "local"; role = "database (Immich, Synapse)"; }
     { pname = "redis"; exposure = "local"; role = "Immich cache"; }
     { pname = "lego"; exposure = "outbound"; role = "ACME certificates"; }

@@ -15,7 +15,7 @@
     ./modules/music
     ./modules/books
     ./modules/video
-    ./modules/mullvad-egress
+    ./modules/vpn-namespace
     ./modules/alerts
     ./modules/slskd-watchdog
     ./modules/restic-backup

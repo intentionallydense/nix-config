@@ -3,7 +3,8 @@
 # Covers the failure mode the alerts module structurally can't see: slskd's
 # process stays up and its HTTP API keeps answering 200 (so the liveness probe
 # in modules/alerts passes), but the Soulseek *server connection* behind it is
-# dead. Observed 2026-07-22: a wireproxy-mullvad WireGuard re-handshake dropped
+# dead. Observed 2026-07-22 (then via Mullvad/wireproxy; AirVPN namespace since
+# 2026-12-25): a wireproxy-mullvad WireGuard re-handshake dropped
 # the TCP session and slskd (0.24.5) wedged in "Disconnecting" indefinitely —
 # no reconnect attempts, no log output, every search returning 409. Only a
 # service restart recovers it, and it will recur on any tunnel blip.
