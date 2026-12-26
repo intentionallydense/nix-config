@@ -218,7 +218,7 @@ in
     path = [ pkgs.ffmpeg-headless pkgs.whisper-cpp ];
     environment.PYTHONUNBUFFERED = "1";
     serviceConfig = {
-      ExecStart = "${pkgs.python3}/bin/python3 -I ${./transcribe.py} --homeserver ${upstream} --model ${whisperModel} --listen 127.0.0.1:${toString transcribePort} --threads 4";
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${./transcribe.py} --homeserver ${upstream} --model ${whisperModel} --listen 127.0.0.1:${toString transcribePort} --threads 8";
       DynamicUser = true;
       Restart = "on-failure";
       RestartSec = 10;
