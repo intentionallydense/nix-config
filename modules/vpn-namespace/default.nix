@@ -159,7 +159,14 @@ in
             "${nsswitchConf}:/etc/nsswitch.conf"
           ];
           # No host-side resolvers: name lookups must use the tunnel's DNS.
-          InaccessiblePaths = [ "-/run/nscd" "-/run/systemd/resolve" ];
+          # Only resolved's sockets, not the directory: /etc/resolv.conf is a
+          # symlink to /run/systemd/resolve/stub-resolv.conf, so hiding the
+          # directory hid the resolv.conf bound above too (2026-12-26).
+          InaccessiblePaths = [
+            "-/run/nscd"
+            "-/run/systemd/resolve/io.systemd.Resolve"
+            "-/run/systemd/resolve/io.systemd.Resolve.Monitor"
+          ];
         };
       };
     };
