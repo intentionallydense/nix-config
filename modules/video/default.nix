@@ -163,6 +163,61 @@ lib.mkMerge [
       serviceConfig.MemoryMax = "1G";
     };
 
+    # Recyclarr: keeps Radarr's and Sonarr's quality settings in line with
+    # TRaSH Guides (trash-guides.info), from here rather than by hand in the UI.
+    # Each sync creates/updates one quality profile ("HD Bluray + WEB" in
+    # Radarr, "WEB-1080p" in Sonarr), the size limits per quality, and the
+    # custom formats those profiles score, e.g.:
+    #   - 1080p only, Bluray and WEB sources, no remuxes or disc images
+    #   - Unwanted (rejected): AV1 (tin can't transcode it cheaply and older
+    #     Apple devices can't play it), BR-DISK, LQ groups, upscales, 3D, ...
+    #   - Golden Rule HD: x265 at 1080p rejected (mostly re-encodes)
+    # Settings it doesn't manage are left alone. Daily timer; run now with
+    # `systemctl start recyclarr`. Movies/series still need the profile picked
+    # (Movie Editor / Series Editor) - Recyclarr doesn't reassign them.
+    # Template choices: `recyclarr list quality-profiles radarr|sonarr`; the
+    # trash_ids below are from its official config templates (v8, 2026-12-26).
+    sops.secrets."radarr/api_key" = { }; # root-only; LoadCredential reads it
+    sops.secrets."sonarr/api_key" = { };
+    services.recyclarr = {
+      enable = true;
+      configuration = {
+        radarr.movies = {
+          base_url = "http://127.0.0.1:7878/radarr";
+          api_key._secret = config.sops.secrets."radarr/api_key".path;
+          quality_definition.type = "movie";
+          quality_profiles = [{
+            trash_id = "d1d67249d3890e49bc12e275d989a7e9"; # HD Bluray + WEB
+            reset_unmatched_scores.enabled = true;
+          }];
+          custom_format_groups.add = [
+            { trash_id = "f8bf8eab4617f12dfdbd16303d8da245"; } # Golden Rule HD
+            { trash_id = "a3ac6af01d78e4f21fcb75f601ac96df"; } # Unwanted Formats
+          ];
+        };
+        sonarr.tv = {
+          base_url = "http://127.0.0.1:8989/sonarr";
+          api_key._secret = config.sops.secrets."sonarr/api_key".path;
+          quality_definition.type = "series";
+          quality_profiles = [{
+            trash_id = "72dae194fc92bf828f32cde7744e51a1"; # WEB-1080p
+            reset_unmatched_scores.enabled = true;
+          }];
+          custom_format_groups.add = [
+            { trash_id = "158188097a58d7687dee647e04af0da3"; } # Golden Rule HD
+            { trash_id = "74aff4168620ed49dcc67e92b2c2a5b4"; } # Language Profiles
+            { trash_id = "85fae4a2294965b75710ef2989c850eb"; } # Streaming HD/UHD boost
+            { trash_id = "59c3af66780d08332fdc64e68297098f"; } # Unwanted Formats
+          ];
+        };
+      };
+    };
+    systemd.services.recyclarr = {
+      # Fetches the guides from GitHub; Radarr/Sonarr must be up to sync to.
+      wants = [ "network-online.target" ];
+      after = [ "network-online.target" "radarr.service" "sonarr.service" ];
+    };
+
     systemd.services.radarr = mediaWriter;
     systemd.services.sonarr = mediaWriter;
 
