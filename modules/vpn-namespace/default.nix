@@ -101,6 +101,23 @@ let
   resolvConf = pkgs.writeText "vpn-resolv.conf" ''
     nameserver ${tunnel.dns}
   '';
+  # tin's nsswitch asks systemd-resolved first ("resolve [!UNAVAIL=return]").
+  # With /run/systemd/resolve made inaccessible below, nss-resolve answered
+  # TRYAGAIN rather than UNAVAIL, so lookups stopped there and never reached
+  # the tunnel's DNS (slskd: "Failed to resolve address 'vps.slsknet.org':
+  # Resource temporarily unavailable", 2026-12-26). Services in the namespace
+  # get hosts: files dns instead; the rest as on the host.
+  nsswitchConf = pkgs.writeText "vpn-nsswitch.conf" ''
+    passwd:    files systemd
+    group:     files [success=merge] systemd
+    shadow:    files systemd
+    hosts:     files dns
+    networks:  files
+    ethers:    files
+    services:  files
+    protocols: files
+    rpc:       files
+  '';
 in
 {
   options.vpnNamespace = {
@@ -137,7 +154,10 @@ in
         after = [ "vpn-namespace.service" ];
         serviceConfig = {
           NetworkNamespacePath = "/run/netns/${ns}";
-          BindReadOnlyPaths = [ "${resolvConf}:/etc/resolv.conf" ];
+          BindReadOnlyPaths = [
+            "${resolvConf}:/etc/resolv.conf"
+            "${nsswitchConf}:/etc/nsswitch.conf"
+          ];
           # No host-side resolvers: name lookups must use the tunnel's DNS.
           InaccessiblePaths = [ "-/run/nscd" "-/run/systemd/resolve" ];
         };
