@@ -34,18 +34,18 @@
 # Used by: tin (with modules/music and modules/video).
 { config, lib, pkgs, ... }:
 let
-  tunnel = null;
-  # tunnel = {
-  #   # AirVPN device "<name>", from its WireGuard .conf [Interface].
-  #   addresses = [ "10.x.x.x/32" "fd7d:76ee:e68f:a993:xxxx:xxxx:xxxx:xxxx/128" ];
-  #   dns = "10.128.0.1";
-  #   mtu = 1320;
-  #   # [Peer]
-  #   publicKey = "...";
-  #   endpoint = "<server>.vpn.airdns.org:1637";
-  #   # Client Area → Ports, forwarded to this device.
-  #   ports = { slskd = 00000; torrent = 00000; };
-  # };
+  tunnel = {
+    # AirVPN device "Default", WireGuard config generated 2026-12-25.
+    addresses = [ "10.151.159.194/32" "fd7d:76ee:e68f:a993:ff11:3ec5:4aa3:2370/128" ];
+    dns = "10.128.0.1";
+    mtu = 1320;
+    # The .conf said america3; europe3 is the same entry for the European
+    # servers, much nearer tin. If the handshake never completes, try america3.
+    publicKey = "PyLCXAQT8KkM4T+dUsOQfn+Ub3pGxfGlxkIApuig+hk=";
+    endpoint = "europe3.vpn.airdns.org:1637";
+    # Client Area -> Ports, TCP+UDP, local port = remote port.
+    ports = { slskd = 13030; torrent = 21605; };
+  };
 
   ready = tunnel != null;
   ns = "vpn";
