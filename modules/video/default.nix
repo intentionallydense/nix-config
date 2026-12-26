@@ -27,13 +27,13 @@
 # Setup, by Sylvia (Hetzner Console -> Storage Boxes):
 #   1. Buy one in the same location as tin. Settings: SMB on, "External
 #      reachability" off (reachable from Hetzner's network only).
-#   2. Sub-accounts -> add one, base directory /video, SMB on, external
-#      reachability off. Its host and share (both "uNNNNNN-subN...") go into
-#      `box` below.
-#   3. Its login goes into sops as storagebox/video_credentials, a two-line
+#   2. Host and share go into `box` below. (A sub-account limited to one
+#      folder would also work: its own host and share, same steps.)
+#   3. The login goes into sops as storagebox/video_credentials, a two-line
 #      value:
-#        username=uNNNNNN-subN
+#        username=uNNNNNN
 #        password=...
+#   4. movies/, tv/ and downloads/ made in the share by hand (SSH, port 23).
 #
 # --- Torrent traffic ---
 # qBittorrent runs in the AirVPN network namespace (modules/vpn-namespace),
@@ -45,9 +45,10 @@
 # Used by: tin.
 { config, lib, pkgs, username, ... }:
 let
-  # null until the Storage Box exists; then e.g.
-  #   { host = "uNNNNNN-sub1.your-storagebox.de"; share = "uNNNNNN-sub1"; }
-  box = null;
+  # Storage Box (5 TB), bought 2026-12-26; main account, the library is its
+  # video/ folder ("backup" is the main account's SMB share). null turns the
+  # mount off and puts the library back on the local volume.
+  box = { host = "u763764.your-storagebox.de"; share = "backup/video"; };
   boxReady = box != null;
 
   localDir = "/srv/media/video";
