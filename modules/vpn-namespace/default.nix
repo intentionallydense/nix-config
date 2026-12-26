@@ -166,12 +166,13 @@ in
       systemd.services.slskd = lib.mkMerge [
         config.vpnNamespace.serviceConfig
         {
-          environment = {
-            SLSKD_HTTP_IP_ADDRESS = nsIp;
-            SLSKD_SLSK_LISTEN_PORT = toString tunnel.ports.slskd;
-          };
+          # No ip_address key in the module's YAML, so the env var applies.
+          environment.SLSKD_HTTP_IP_ADDRESS = nsIp;
         }
       ];
+      # Not via SLSKD_SLSK_LISTEN_PORT: the module writes listen_port (default
+      # 50300) into slskd's YAML, and slskd lets the YAML win over env vars.
+      services.slskd.settings.soulseek.listen_port = tunnel.ports.slskd;
 
       # localhost:5030 and tailnet :5030 -> slskd in the namespace, as before.
       systemd.sockets.slskd-web-proxy = {
