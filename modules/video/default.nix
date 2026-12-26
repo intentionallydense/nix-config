@@ -8,11 +8,32 @@
 #   https://arr.intentiondense.net/qbittorrent/ qBittorrent     10.200.200.2:8080
 # (nginx vhosts in modules/tailnet-https, tailnet-only like the others.)
 #
-# Library: ${videoDir}/{movies,tv} on the media volume, downloads in
-# ${videoDir}/downloads. Same filesystem on purpose: Radarr/Sonarr hardlink a
-# finished download into the library, so a file that is still seeding takes
-# its space once, not twice. Not in the restic backup (films can be fetched
-# again; restic lists /srv/media/{music,books} by name).
+# Library: ${libraryDir}/{movies,tv}, finished downloads in
+# ${libraryDir}/downloads. Same filesystem on purpose: Radarr/Sonarr hardlink a
+# finished download into the library where they can, so a file that is still
+# seeding takes its space once, not twice. Unfinished downloads stay on the
+# local media volume (${localDir}/downloads/.incomplete): torrents write in
+# small random pieces, which is slow over a network mount. Not in the restic
+# backup (films can be fetched again; restic lists /srv/media/{music,books}).
+#
+# --- Storage Box ---
+# Once `box` below is set, ${libraryDir} is a Hetzner Storage Box mounted over
+# SMB at /srv/video (1 TB for a few euros, vs ~80 GB left on the volume).
+# Ownership on the mount is fixed by the mount options: everything shows as
+# ${username}:media, group-writable, which is what the media services need.
+# Jellyfin can't watch a network mount for changes; Radarr/Sonarr tell it to
+# rescan after an import (Settings -> Connect -> Jellyfin).
+#
+# Setup, by Sylvia (Hetzner Console -> Storage Boxes):
+#   1. Buy one in the same location as tin. Settings: SMB on, "External
+#      reachability" off (reachable from Hetzner's network only).
+#   2. Sub-accounts -> add one, base directory /video, SMB on, external
+#      reachability off. Its host and share (both "uNNNNNN-subN...") go into
+#      `box` below.
+#   3. Its login goes into sops as storagebox/video_credentials, a two-line
+#      value:
+#        username=uNNNNNN-subN
+#        password=...
 #
 # --- Torrent traffic ---
 # qBittorrent runs in the AirVPN network namespace (modules/vpn-namespace),
@@ -24,7 +45,14 @@
 # Used by: tin.
 { config, lib, pkgs, username, ... }:
 let
-  videoDir = "/srv/media/video";
+  # null until the Storage Box exists; then e.g.
+  #   { host = "uNNNNNN-sub1.your-storagebox.de"; share = "uNNNNNN-sub1"; }
+  box = null;
+  boxReady = box != null;
+
+  localDir = "/srv/media/video";
+  libraryDir = if boxReady then "/srv/video" else localDir;
+  mounts = [ "/srv/media" ] ++ lib.optional boxReady "/srv/video";
 
   vpn = config.vpnNamespace;
   qbitPort = 8080;
@@ -47,9 +75,9 @@ let
     # Second layer behind the namespace: bind torrent traffic to the tunnel.
     set_ BitTorrent 'Session\Interface' wg-vpn
     set_ BitTorrent 'Session\InterfaceName' wg-vpn
-    set_ BitTorrent 'Session\DefaultSavePath' ${videoDir}/downloads
+    set_ BitTorrent 'Session\DefaultSavePath' ${libraryDir}/downloads
     set_ BitTorrent 'Session\TempPathEnabled' true
-    set_ BitTorrent 'Session\TempPath' ${videoDir}/downloads/.incomplete
+    set_ BitTorrent 'Session\TempPath' ${localDir}/downloads/.incomplete
   '';
 
   # Jellyfin binds every interface unless told otherwise; seed network.xml on
@@ -86,7 +114,7 @@ let
   };
 
   mediaWriter = {
-    unitConfig.RequiresMountsFor = [ "/srv/media" ];
+    unitConfig.RequiresMountsFor = mounts;
     # Group-writable output, so the other media services and the library
     # owner can rename, hardlink and delete (cf. slskd in modules/music).
     serviceConfig.UMask = lib.mkForce "0002";
@@ -99,7 +127,7 @@ lib.mkMerge [
       openFirewall = false;
     };
     systemd.services.jellyfin = {
-      unitConfig.RequiresMountsFor = [ "/srv/media" ];
+      unitConfig.RequiresMountsFor = mounts;
       preStart = ''
         if [ ! -e /var/lib/jellyfin/config/network.xml ]; then
           install -m 600 ${jellyfinNetworkXml} /var/lib/jellyfin/config/network.xml
@@ -143,15 +171,40 @@ lib.mkMerge [
 
     # Setgid so everything lands group media; owned by the user so Sylvia (and
     # agents as ${username}) can tidy by hand.
+    # (On the Storage Box, movies/, tv/ and downloads/ are made once by hand:
+    # tmpfiles runs before network mounts.)
     systemd.tmpfiles.rules = [
-      "d ${videoDir} 2775 ${username} media -"
-      "d ${videoDir}/movies 2775 ${username} media -"
-      "d ${videoDir}/tv 2775 ${username} media -"
-      "d ${videoDir}/downloads 2775 ${username} media -"
-      "d ${videoDir}/downloads/.incomplete 2775 ${username} media -"
+      "d ${localDir} 2775 ${username} media -"
+      "d ${localDir}/downloads 2775 ${username} media -"
+      "d ${localDir}/downloads/.incomplete 2775 ${username} media -"
+    ] ++ lib.optionals (!boxReady) [
+      "d ${localDir}/movies 2775 ${username} media -"
+      "d ${localDir}/tv 2775 ${username} media -"
     ];
-
   }
+
+  (lib.mkIf boxReady {
+    sops.secrets."storagebox/video_credentials" = { }; # root-only; read by mount.cifs
+    fileSystems."/srv/video" = {
+      device = "//${box.host}/${box.share}";
+      fsType = "cifs";
+      options = [
+        "credentials=${config.sops.secrets."storagebox/video_credentials".path}"
+        "uid=${username}"
+        "gid=media"
+        "file_mode=0664"
+        "dir_mode=0775"
+        "vers=3.1.1"
+        "seal" # encrypt in transit, though it never leaves Hetzner's network
+        "iocharset=utf8"
+        # Like /srv/media: an unreachable box must not stop boot, and the
+        # services that need it wait for it (RequiresMountsFor above).
+        "nofail"
+        "_netdev"
+        "x-systemd.mount-timeout=30s"
+      ];
+    };
+  })
 
   (lib.mkIf vpn.ready {
     services.qbittorrent = {
