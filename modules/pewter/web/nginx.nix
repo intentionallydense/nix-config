@@ -73,6 +73,17 @@ in
       '';
     };
 
+    # Weft: watch dictation (pewter docs/dictate.md); long-poll events need unbuffered, 70 s reads.
+    "^~ /_pewter/dictate" = {
+      proxyPass = transcribeUpstream;
+      extraConfig = ''
+        client_max_body_size 15m;
+        proxy_read_timeout 70s;
+        proxy_buffering off;
+        add_header X-Content-Type-Options "nosniff" always;
+      '';
+    };
+
     # Content-hashed Vite bundles & fonts: cache immutably for 1 year.
     "^~ /assets/" = {
       root = pewterWeb;
