@@ -9,9 +9,12 @@
 # (nginx vhosts in modules/tailnet-https, tailnet-only like the others.)
 #
 # Library: ${libraryDir}/{movies,tv}, finished downloads in
-# ${libraryDir}/downloads. Same filesystem on purpose: Radarr/Sonarr hardlink a
-# finished download into the library where they can, so a file that is still
-# seeding takes its space once, not twice. Unfinished downloads stay on the
+# ${libraryDir}/downloads. Radarr/Sonarr COPY a finished download into the
+# library ("Use Hardlinks instead of Copy" is off in both, Media Management):
+# over the Storage Box's SMB a hardlinked file can't be opened by its second
+# name (open() -> EINVAL until the client happens to have it cached), which
+# broke playback of every imported film (2026-12-27). A seeding film takes its
+# space twice until qBittorrent drops it; the box has room. Unfinished downloads stay on the
 # local media volume (${localDir}/downloads/.incomplete): torrents write in
 # small random pieces, which is slow over a network mount. Not in the restic
 # backup (films can be fetched again; restic lists /srv/media/{music,books}).
@@ -117,7 +120,7 @@ let
   mediaWriter = {
     unitConfig.RequiresMountsFor = mounts;
     # Group-writable output, so the other media services and the library
-    # owner can rename, hardlink and delete (cf. slskd in modules/music).
+    # owner can rename and delete (cf. slskd in modules/music).
     serviceConfig.UMask = lib.mkForce "0002";
   };
 in
