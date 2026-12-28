@@ -10,7 +10,9 @@
 # Code is a pinned commit of the public repo, fetched into the Nix store: read-only, so an agent can't
 # change the server that records it. Update = bump `rev` (and `hash`; the build prints the right one).
 #
-# Secret: opencode_go_key (sops, root-only); systemd hands it to the unit as a credential, like loom.
+# Secrets: opencode_go_key and pewter_ligand_token (sops, root-only); systemd hands them to the unit as
+# credentials, like loom.
+# Pewter (ligand docs/pewter.md): pewter_* tools for sessions, and the wake sink fed by ./pewter-waker.nix.
 # Served at https://ligand.intentiondense.net (modules/tailnet-https), tailnet-only.
 # DNS: ligand A/AAAA -> tin's tailnet addresses (same as app.).
 #
@@ -25,8 +27,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "762891a52909f22130ea2595aa1c8f8f5ae4641a";
-    hash = "sha256-Zc+go6TZTTSIgVNZhdEH0eLsEXkp7YG7hHVGprDRNbI=";
+    rev = "5629c8efeef235cfbca84776a2d767bbb98c9e78"; # main: Pewter wake sink (reviewed by Mica 12-28)
+    hash = "sha256-9lKl6Xoqj6GD+VnIg9KtEdkGVeAETswyP5gTdK9Vk/w=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
@@ -39,6 +41,16 @@ let
     digest.path = "/srv/grokbot/share/ai-news-since-cutoff.md";  # grokbot's AI news, at the end of every prompt
     # the board (docs/wire.md): takes over agent-board's posts at the first start; `door` is the key that the `board` command uses
     board = { import = "~/.local/share/agent-board/board.db"; door = "/run/ligand-board/key"; };
+    # Pewter (docs/pewter.md): tools for sessions (as @ligand:pewter.intentiondense.net), and wakes from the waker
+    # (./pewter-waker.nix): `@ligand:<project>` from a room moderator/admin starts or resumes a session. The wake key
+    # goes into /run/ligand-pewter (setgid, group pewter-wake: tmpfiles below), hidden from sandboxes by sandbox.py.
+    pewter = {
+      homeserver = "https://pewter.intentiondense.net";
+      token = "file:/run/credentials/ligand.service/pewter_token";
+      owner = "sylvia";
+      projects.ligand = { path = "~/src/ligand"; model = "deepseek-v4.1-flash"; sandbox = true; }; # ~/src/ligand: a clone of the public repo
+      wake_key.path = "/run/ligand-pewter/wake.key";
+    };
     sandbox_ro_paths = [ "~/.agents/skills" ];  # skills (docs/wire.md) are readable in sandboxes too
     previews.address = "https://*.preview.intentiondense.net";  # an agent's dev server in the browser, as p-<session>-<port>.preview. (modules/tailnet-https)
     sandboxes = true;  # opt-in bwrap sessions with reviewed merge (enabled 2026-12-15 after six review rounds)
@@ -63,6 +75,8 @@ let
   '';
 in
 {
+  imports = [ (import ./pewter-waker.nix { ligandSrc = src; }) ];
+
   users.groups.ligand = { };
   users.users.ligand = {
     isSystemUser = true;
@@ -74,6 +88,7 @@ in
   environment.systemPackages = [ admin ];
 
   sops.secrets.opencode_go_key = { }; # root-only; systemd hands it to the unit
+  sops.secrets.pewter_ligand_token = { }; # @ligand's Pewter access token: to ligand and pewter-ligand-waker as credentials
 
   systemd.services.ligand = {
     description = "ligand server (sessions, event log, SSE, web UI)";
@@ -87,7 +102,11 @@ in
       User = "ligand";
       Group = "ligand";
       ExecStart = "${run "ligand"} serve /var/lib/ligand --config ${settings}";
-      LoadCredential = "go_key:${config.sops.secrets.opencode_go_key.path}";
+      LoadCredential = [
+        "go_key:${config.sops.secrets.opencode_go_key.path}"
+        "pewter_token:${config.sops.secrets.pewter_ligand_token.path}"
+      ];
+      SupplementaryGroups = [ "pewter-wake" ];
       StateDirectory = "ligand";
       RuntimeDirectory = "ligand-board"; # only the board's door key, readable by every user here; hidden from sandboxes
       RuntimeDirectoryMode = "0755";
@@ -98,7 +117,7 @@ in
       RestartSec = 5;
       MemoryMax = "1G";
       ProtectHome = true;
-      ReadWritePaths = [ "/var/lib/ligand" ];
+      ReadWritePaths = [ "/var/lib/ligand" "/run/ligand-pewter" ]; # the Pewter wake key (tmpfiles below)
     } // import ../hardening.nix;
   };
 
@@ -129,5 +148,10 @@ in
 
   # Large tool outputs are also saved here so agents can reopen them (grep/read) after they're elided from
   # context. Pruned after 30 days; the full copy stays in ligand's records (session_recall still finds it).
-  systemd.tmpfiles.rules = [ "e ${config.users.users.${username}.home}/.cache/ligand/sessions - - - 30d" ];
+  systemd.tmpfiles.rules = [
+    "e ${config.users.users.${username}.home}/.cache/ligand/sessions - - - 30d"
+    # the Pewter wake key's directory: setgid, so the key ligand writes 0640 (no chown) takes group pewter-wake,
+    # which only the waker's user (pewter-waker, ./pewter-waker.nix) is in
+    "d /run/ligand-pewter 2750 ligand pewter-wake -"
+  ];
 }
