@@ -84,6 +84,17 @@ in
       '';
     };
 
+    # Mica 3a3c8b5: authenticated `#jobs` thread-header Pause / Resume / Stop bridge to local `ligand`,
+    # gated by Continuwuity Bearer auth + Room v12 moderator/admin power >= 50.
+    "^~ /_pewter/jobs/" = {
+      proxyPass = transcribeUpstream;
+      extraConfig = ''
+        client_max_body_size 64k;
+        proxy_read_timeout 30s;
+        add_header X-Content-Type-Options "nosniff" always;
+      '';
+    };
+
     # Content-hashed Vite bundles & fonts: cache immutably for 1 year.
     "^~ /assets/" = {
       root = pewterWeb;

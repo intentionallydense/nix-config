@@ -218,8 +218,11 @@ in
     path = [ pkgs.ffmpeg-headless pkgs.whisper-cpp ];
     environment.PYTHONUNBUFFERED = "1";
     serviceConfig = {
-      ExecStart = "${pkgs.python3}/bin/python3 -I ${./transcribe.py} --homeserver ${upstream} --model ${whisperModel} --listen 127.0.0.1:${toString transcribePort} --threads 8";
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${./transcribe.py} --homeserver ${upstream} --model ${whisperModel} --listen 127.0.0.1:${toString transcribePort} --threads 8 --ligand-url http://127.0.0.1:8790 --ligand-key-file /run/ligand-pewter/control.key";
       DynamicUser = true;
+      # Mica 3a3c8b5: the #jobs bridge (/_pewter/jobs) reads ligand's control key (trust pewter-control), 0640 in
+      # ligand's setgid key directory (group pewter-wake, modules/ligand)
+      SupplementaryGroups = [ "pewter-wake" ];
       Restart = "on-failure";
       RestartSec = 10;
       Nice = 10; # CPU-heavy; everything else first

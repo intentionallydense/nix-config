@@ -27,8 +27,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "5629c8efeef235cfbca84776a2d767bbb98c9e78"; # main: Pewter wake sink (reviewed by Mica 12-28)
-    hash = "sha256-9lKl6Xoqj6GD+VnIg9KtEdkGVeAETswyP5gTdK9Vk/w=";
+    rev = "cc93c773ab804df3a3e1a81054ec1c379fe335fc"; # main: Pewter wake sink + pewter-jobs (#jobs controls, job state, folder picker; reviewed by Mica 12-28)
+    hash = "sha256-VEAdHQiO7S+oS2oysCX0Y0p3rZ0LKDIJXLKiIQDk610=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
@@ -50,6 +50,7 @@ let
       owner = "sylvia";
       projects.ligand = { path = "~/src/ligand"; model = "deepseek-v4.1-flash"; sandbox = true; }; # ~/src/ligand: a clone of the public repo
       wake_key.path = "/run/ligand-pewter/wake.key";
+      control_key.path = "/run/ligand-pewter/control.key"; # trust pewter-control: Pewter's #jobs bridge (pewter-transcribe, in pewter-wake)
     };
     sandbox_ro_paths = [ "~/.agents/skills" ];  # skills (docs/wire.md) are readable in sandboxes too
     previews.address = "https://*.preview.intentiondense.net";  # an agent's dev server in the browser, as p-<session>-<port>.preview. (modules/tailnet-https)

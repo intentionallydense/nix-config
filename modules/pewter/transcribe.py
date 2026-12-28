@@ -163,6 +163,57 @@ DICTATE_MAX_WAIT_S = 55.0  # long-poll ceiling (nginx proxy_read_timeout is 70 s
 DICTATE_SOURCE_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
 DICTATE_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 
+JOB_ROUTE_RE = re.compile(r"^/_pewter/jobs/((?:swm|ses)_[A-Za-z0-9_]{1,64})/(pause|resume|stop)$")
+ROOM_ID_RE = re.compile(r"^![A-Za-z0-9._~+/=:-]{1,255}$")
+LIGAND_SENDER_RE = re.compile(r"^@ligand(?:-[A-Za-z0-9._=/+-]+)?:", re.IGNORECASE)
+JOB_STATE_TYPE = "net.intentiondense.pewter.job"
+LEGACY_ROOM_VERSIONS = {str(v) for v in range(1, 12)}
+MODERATOR_PL = 50
+ADMIN_PL = 100
+CREATOR_PL = 1000
+MAX_JOB_CTRL_BYTES = 16384
+MAX_REL_FOLDER_LEN = 512
+
+
+def clean_rel_folder(raw: str) -> str | None:
+    """Validate an optional home-relative directory query (`""` for `~`, or `"src/foo"`)."""
+    s = raw.strip().strip("/")
+    if not s:
+        return ""
+    if len(s) > MAX_REL_FOLDER_LEN or raw.strip().startswith(("/", "~")) or re.search(r"[\x00-\x1f\x7f\\]", s):
+        return None
+    parts = s.split("/")
+    if any(not p or p in (".", "..") for p in parts):
+        return None
+    return s
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, f"redirect refused ({code})", headers, fp)
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def room_power_from_state(state: list[dict], user_id: str) -> int:
+    """Compute `user_id`'s power level from Matrix `/rooms/{roomId}/state` events (Room v12+ aware)."""
+    create = next((e for e in state if isinstance(e, dict) and e.get("type") == "m.room.create" and e.get("state_key") == ""), None)
+    pl = next((e for e in state if isinstance(e, dict) and e.get("type") == "m.room.power_levels" and e.get("state_key") == ""), None)
+    c = (create or {}).get("content") or {}
+    if create and str(c.get("room_version", "1")) not in LEGACY_ROOM_VERSIONS:
+        extra = c.get("additional_creators") if isinstance(c.get("additional_creators"), list) else []
+        if user_id in {create.get("sender"), *(u for u in extra if isinstance(u, str))}:
+            return CREATOR_PL
+    if pl is None:
+        return 100 if create and user_id == (c.get("creator") or create.get("sender")) else 0
+    pc = pl.get("content") or {}
+    users = pc.get("users") if isinstance(pc.get("users"), dict) else {}
+    try:
+        return int(users.get(user_id, pc.get("users_default", 0)))
+    except (TypeError, ValueError):
+        return 0
+
 
 class DictateHub:
     """Per-user in-memory feed of finished dictation transcripts (docs/dictate.md).
@@ -238,6 +289,8 @@ class TranscribeService:
         language: str = "en",
         transcribe_fn=run_whisper,
         max_bytes: int = MAX_AUDIO_BYTES,
+        ligand_url: str = "http://127.0.0.1:8790",
+        ligand_key_file: Path | None = None,
     ):
         self.verifier = verifier
         self.model = model
@@ -245,6 +298,8 @@ class TranscribeService:
         self.language = language
         self.transcribe_fn = transcribe_fn
         self.max_bytes = max_bytes
+        self.ligand_url = (ligand_url or "http://127.0.0.1:8790").rstrip("/")
+        self.ligand_key_file = ligand_key_file
         self.sem = threading.Semaphore(1)
         self.dictate = DictateHub()
 
@@ -319,12 +374,19 @@ def make_handler(svc: TranscribeService):
                 return self._json(HTTPStatus.OK, {"ok": True})
             if path == "/_pewter/dictate/events":
                 return self._dictate_events(query)
+            if path == "/_pewter/jobs/projects":
+                return self._job_browse_get(query, kind="projects")
+            if path == "/_pewter/jobs/dirs":
+                return self._job_browse_get(query, kind="dirs")
             return self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
 
         def do_POST(self):
             path = self.path.split("?", 1)[0]
             if path == "/_pewter/dictate":
                 return self._dictate_post()
+            jm = JOB_ROUTE_RE.match(path)
+            if jm:
+                return self._job_control_post(jm.group(1), jm.group(2))
             if path != "/_pewter/transcribe":
                 return self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
             user_id = self._auth()
@@ -337,6 +399,190 @@ def make_handler(svc: TranscribeService):
             if text is None:
                 return
             return self._json(HTTPStatus.OK, {"text": text, "user_id": user_id})
+
+        def _fetch_room_state(self, mx_token: str, room_id: str) -> list[dict] | None:
+            st_req = urllib.request.Request(
+                f"{svc.verifier.homeserver}/_matrix/client/v3/rooms/{urllib.parse.quote(room_id, safe='')}/state",
+                headers={"Authorization": f"Bearer {mx_token}"},
+                method="GET",
+            )
+            try:
+                with _NO_REDIRECT_OPENER.open(st_req, timeout=8) as st_resp:
+                    state = json.loads(st_resp.read(4 * 1024 * 1024).decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                if e.code in (401, 403, 404):
+                    self._json(HTTPStatus.FORBIDDEN, {"error": "cannot access room state"})
+                else:
+                    self._json(HTTPStatus.BAD_GATEWAY, {"error": f"homeserver HTTP {e.code}"})
+                return None
+            except (urllib.error.URLError, OSError, ValueError):
+                self._json(HTTPStatus.BAD_GATEWAY, {"error": "cannot reach homeserver"})
+                return None
+            if not isinstance(state, list):
+                self._json(HTTPStatus.BAD_GATEWAY, {"error": "invalid room state response"})
+                return None
+            return state
+
+        def _read_ligand_key(self) -> str | None:
+            key_file = svc.ligand_key_file
+            if not key_file:
+                env_kf = os.environ.get("LIGAND_CONTROL_KEY")
+                if env_kf:
+                    key_file = Path(env_kf)
+            if not key_file:
+                self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "ligand control key not configured"})
+                return None
+            try:
+                ligand_key = key_file.read_text(encoding="utf-8").strip()
+            except OSError:
+                self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "cannot read ligand control key"})
+                return None
+            if not ligand_key:
+                self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "empty ligand control key"})
+                return None
+            return ligand_key
+
+        def _job_browse_get(self, query: str, kind: str):
+            auth_hdr = self.headers.get("Authorization") or ""
+            user_id = self._auth()
+            if not user_id:
+                return
+            mx_token = auth_hdr[7:].strip()
+            qs = urllib.parse.parse_qs(query, keep_blank_values=True)
+            room_id = (qs.get("room_id") or [""])[0]
+            if not isinstance(room_id, str) or not ROOM_ID_RE.match(room_id):
+                return self._json(HTTPStatus.BAD_REQUEST, {"error": "valid room_id required"})
+
+            state = self._fetch_room_state(mx_token, room_id)
+            if state is None:
+                return
+            pl = room_power_from_state(state, user_id)
+            min_pl = ADMIN_PL if kind == "dirs" else MODERATOR_PL
+            if pl < min_pl:
+                msg = "admin power (>= 100) required to browse folders" if kind == "dirs" else "moderator or admin power (>= 50) required"
+                return self._json(HTTPStatus.FORBIDDEN, {"error": msg})
+
+            if kind == "dirs":
+                rel = clean_rel_folder((qs.get("path") or [""])[0])
+                if rel is None:
+                    return self._json(HTTPStatus.BAD_REQUEST, {"error": "path must be relative to home without '..'"})
+                lig_path = f"/api/pewter/dirs?path={urllib.parse.quote(rel, safe='')}"
+            else:
+                lig_path = "/api/pewter/projects"
+
+            ligand_key = self._read_ligand_key()
+            if ligand_key is None:
+                return
+            lig_req = urllib.request.Request(
+                f"{svc.ligand_url}{lig_path}",
+                headers={
+                    "Authorization": f"Bearer {ligand_key}",
+                    "User-Agent": "pewter-jobs-bridge/1.0",
+                },
+                method="GET",
+            )
+            try:
+                with _NO_REDIRECT_OPENER.open(lig_req, timeout=10) as lresp:
+                    ldata = json.loads(lresp.read(262144).decode("utf-8") or "{}")
+                    if isinstance(ldata, dict):
+                        ldata.setdefault("can_pick_folder", pl >= ADMIN_PL)
+                    return self._json(HTTPStatus.OK, ldata if isinstance(ldata, dict) else {"items": ldata})
+            except urllib.error.HTTPError as e:
+                try:
+                    err_body = json.loads(e.read(16384).decode("utf-8") or "{}")
+                    msg = err_body.get("error") or f"ligand HTTP {e.code}"
+                except ValueError:
+                    msg = f"ligand HTTP {e.code}"
+                status = e.code if e.code in (400, 403, 404) else HTTPStatus.BAD_GATEWAY
+                return self._json(status, {"error": str(msg)[:240]})
+            except (urllib.error.URLError, OSError, ValueError):
+                return self._json(HTTPStatus.BAD_GATEWAY, {"error": "cannot reach ligand"})
+
+        def _job_control_post(self, target_id: str, action: str):
+            auth_hdr = self.headers.get("Authorization") or ""
+            user_id = self._auth()
+            if not user_id:
+                return
+            mx_token = auth_hdr[7:].strip()
+            raw_len = self.headers.get("Content-Length")
+            try:
+                length = int(raw_len or "0")
+            except ValueError:
+                return self._json(HTTPStatus.BAD_REQUEST, {"error": "invalid Content-Length"})
+            if length < 0 or length > MAX_JOB_CTRL_BYTES:
+                return self._json(HTTPStatus.BAD_REQUEST, {"error": "invalid control payload size"})
+            raw_body = self.rfile.read(length) if length > 0 else b"{}"
+            try:
+                payload = json.loads(raw_body.decode("utf-8")) if raw_body.strip() else {}
+            except ValueError:
+                return self._json(HTTPStatus.BAD_REQUEST, {"error": "body must be JSON"})
+            if not isinstance(payload, dict):
+                return self._json(HTTPStatus.BAD_REQUEST, {"error": "body must be a JSON object"})
+            room_id = payload.get("room_id")
+            if not isinstance(room_id, str) or not ROOM_ID_RE.match(room_id):
+                return self._json(HTTPStatus.BAD_REQUEST, {"error": "valid room_id required"})
+
+            state = self._fetch_room_state(mx_token, room_id)
+            if state is None:
+                return
+            if room_power_from_state(state, user_id) < MODERATOR_PL:
+                return self._json(HTTPStatus.FORBIDDEN, {"error": "moderator or admin power (>= 50) required"})
+
+            # Only trust `net.intentiondense.pewter.job` state events authored by `@ligand` (or `@ligand-*`),
+            # so a power-50 moderator cannot forge a state event binding buttons to another room's job.
+            bound = any(
+                isinstance(ev, dict)
+                and ev.get("type") == JOB_STATE_TYPE
+                and isinstance(ev.get("sender"), str)
+                and bool(LIGAND_SENDER_RE.match(ev["sender"]))
+                and isinstance(ev.get("state_key"), str)
+                and ev["state_key"].startswith("$")
+                and isinstance(ev.get("content"), dict)
+                and (ev["content"].get("swarm_id") == target_id or ev["content"].get("session_id") == target_id)
+                for ev in state
+            )
+            if not bound:
+                return self._json(HTTPStatus.NOT_FOUND, {"error": "no matching job in this room"})
+
+            ligand_key = self._read_ligand_key()
+            if ligand_key is None:
+                return
+
+            if target_id.startswith("swm_"):
+                lig_verb = "end" if action == "stop" else action
+                lig_path = f"/api/swarms/{target_id}/{lig_verb}"
+                fwd_body = {"limits": payload["limits"]} if (action == "resume" and isinstance(payload.get("limits"), dict)) else {}
+            else:
+                if action != "stop":
+                    return self._json(HTTPStatus.BAD_REQUEST, {"error": "single sessions only support stop"})
+                lig_path = f"/api/sessions/{target_id}/interrupt"
+                fwd_body = {}
+
+            lig_req = urllib.request.Request(
+                f"{svc.ligand_url}{lig_path}",
+                data=json.dumps(fwd_body).encode("utf-8"),
+                headers={
+                    "Authorization": f"Bearer {ligand_key}",
+                    "X-Ligand": "1",
+                    "Content-Type": "application/json",
+                    "User-Agent": "pewter-jobs-bridge/1.0",
+                },
+                method="POST",
+            )
+            try:
+                with _NO_REDIRECT_OPENER.open(lig_req, timeout=15) as lresp:
+                    ldata = json.loads(lresp.read(65536).decode("utf-8") or "{}")
+                    return self._json(HTTPStatus.OK, {"ok": True, "target_id": target_id, "action": action, "user_id": user_id, "ligand": ldata})
+            except urllib.error.HTTPError as e:
+                try:
+                    err_body = json.loads(e.read(16384).decode("utf-8") or "{}")
+                    msg = err_body.get("error") or f"ligand HTTP {e.code}"
+                except ValueError:
+                    msg = f"ligand HTTP {e.code}"
+                status = e.code if e.code in (400, 404, 409) else HTTPStatus.BAD_GATEWAY
+                return self._json(status, {"error": str(msg)[:240]})
+            except (urllib.error.URLError, OSError, ValueError):
+                return self._json(HTTPStatus.BAD_GATEWAY, {"error": "cannot reach ligand"})
 
         def _dictate_post(self):
             hub = svc.dictate
@@ -416,6 +662,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--model", type=Path, required=True, help="Path to whisper.cpp ggml model (e.g. ggml-small.en.bin)")
     ap.add_argument("--threads", type=int, default=4, help="whisper-cli CPU threads")
     ap.add_argument("--language", default="en", help="Whisper language code (empty for auto)")
+    ap.add_argument("--ligand-url", default="http://127.0.0.1:8790", help="Local ligand HTTP base URL for /_pewter/jobs controls")
+    ap.add_argument("--ligand-key-file", type=Path, default=None, help="Path to ligand participant key file for /_pewter/jobs controls")
     grp = ap.add_mutually_exclusive_group()
     grp.add_argument("--listen", default="127.0.0.1:6169", help="host:port to bind (default 127.0.0.1:6169)")
     grp.add_argument("--socket", type=Path, help="Unix domain socket path instead of TCP")
@@ -426,6 +674,8 @@ def main(argv: list[str] | None = None) -> int:
         model=args.model,
         threads=args.threads,
         language=args.language,
+        ligand_url=args.ligand_url,
+        ligand_key_file=args.ligand_key_file,
     )
     handler = make_handler(svc)
 

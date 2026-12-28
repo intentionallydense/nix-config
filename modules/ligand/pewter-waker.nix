@@ -15,8 +15,8 @@ let
   pewterSrc = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "pewter";
-    rev = "3a3c8b534eaa7b248b889045555cee788a9cb27f"; # Mica: job["ligand"] room/event_id/sender, job["events"], trailing-dot fix
-    hash = "sha256-2qJ0vMD93yU+wn7JU8RO3WuDA4/416V1G1AXXj/qolM=";
+    rev = "890aaa821466403469882df2121c3202e86261d6"; # Mica: job["ligand"]/job["events"], trailing-dot fix, job state only from @ligand
+    hash = "sha256-Nr5Iiu11hY2KmSOa2uzOzNcDyyqk3tRg4tMPF+H9liQ=";
   };
   py = "${pkgs.python3}/bin/python3";
   host = "pewter.intentiondense.net";
