@@ -27,8 +27,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "88fd9121f5837b98eb27fd8283760917bbf65339"; # main: VM jobs (Hetzner, cred proxy, #jobs VM wake + Finish), #jobs backend choice (reviewed by Mica 12-30)
-    hash = "sha256-vxzyLIB9BmkcdF0f3ys0Gd0JhtKjep2I9tHMalPqfPM=";
+    rev = "a25c22a213275b6bba96040e96e384fd893c4e20"; # main: VM jobs (Hetzner, cred proxy, #jobs VM wake + Finish), #jobs backend choice (reviewed by Mica 12-30)
+    hash = "sha256-Z5VMa/92c3mDxHS55re5Kzi0lTpE5DDLF3yZfJfS2c4=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
