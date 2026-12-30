@@ -27,8 +27,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "e2d97ef4c5945d2636542cc73617c6d9b2c94207"; # main: Claude Code + Antigravity backends, backend picker (reviewed by Weft & Mica 12-30)
-    hash = "sha256-XISYyLFAf9ZvlarzRPb7dEcKYeXnnDZbkuIdC8AL7Xs=";
+    rev = "53aa39801be055dc8f351fce3396aa07bdc3a43b"; # main: Claude Code + Antigravity backends (agy uses T3's antigravity + login), picker (reviewed 12-30)
+    hash = "sha256-KiElhWyb2aDTZbhmSK+Uvk5ME5SezvK7Ib+RPaTJwXw=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
@@ -53,7 +53,7 @@ let
       control_key.path = "/run/ligand-pewter/control.key"; # trust pewter-control: Pewter's #jobs bridge (pewter-transcribe, in pewter-wake)
     };
     # the Claude Code backend (docs/backends.md): one long-lived `claude` per session, as iodide with iodide's own login.
-    # Not in sandboxes. Antigravity isn't installed on tin yet, so its backend fails cleanly until it is.
+    # Not in sandboxes. Antigravity: agy.py finds T3's install and login under ~/.t3 at each start.
     claude_code = { bin = "/home/iodide/.local/bin/claude"; };
     sandbox_ro_paths = [ "~/.agents/skills" ];  # skills (docs/wire.md) are readable in sandboxes too
     previews.address = "https://*.preview.intentiondense.net";  # an agent's dev server in the browser, as p-<session>-<port>.preview. (modules/tailnet-https)
