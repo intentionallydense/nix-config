@@ -627,7 +627,8 @@
       } else if (
         (method === 'PUT' || method === 'POST') &&
         (url.indexOf('/send/m.room.message/') !== -1 ||
-          url.indexOf('/state/m.room.pinned_events') !== -1)
+          url.indexOf('/state/m.room.pinned_events') !== -1 ||
+          url.indexOf('/state/net.intentiondense.pewter.thread_pins/') !== -1)
       ) {
         p.then(function (res) {
           if (res && res.ok) {
@@ -1762,6 +1763,11 @@
 
   var JOB_STATE_TYPE = 'net.intentiondense.pewter.job';
   var JOB_FOLDER_KEY = 'net.intentiondense.pewter.folder';
+  var JOB_VM_KEY = 'net.intentiondense.pewter.vm';
+  var THREAD_PINS_STATE_TYPE = 'net.intentiondense.pewter.thread_pins';
+  var roomThreadPinIdsCache = new Map(); // roomId -> Map<rootId, Array<eventId>>
+  var roomThreadPinsFetched = new Set(); // roomId + '|' + rootId
+  var roomThreadPinsInflight = new Map(); // roomId + '|' + rootId -> Promise
   var roomProjectsCache = new Map(); // roomId -> { projects: [...], canPickFolder: bool, loaded: bool }
   var roomDirsCache = new Map(); // roomId + '|' + relPath -> { dirs: [...], error: '' }
   var aliasToRoomId = new Map();
@@ -1795,6 +1801,8 @@
     listSig: '',
     createSig: '',
     selectedFolder: '',
+    selectedVm: false,
+    selectedBackend: '',
     folderBrowserOpen: false,
     folderBrowsePath: '',
     jobTimerId: null,
@@ -1904,6 +1912,9 @@
       '.pewter-job-dot[data-state="paused"]{background:var(--pt-sv-line);}',
       '.pewter-job-dot[data-state="stopped"],.pewter-job-dot[data-state="failed"]{background:var(--pt-critical);}',
       '.pewter-job-dot[data-state="done"],.pewter-job-dot[data-state="ended"]{opacity:.45;background:var(--pt-secondary);}',
+      '.pewter-job-vm-chip{flex:none;padding:0 .3rem;border-radius:.25rem;font-family:monospace;font-size:.66rem;' +
+        'line-height:1rem;font-weight:700;background:var(--pt-sv);color:var(--pt-primary);' +
+        'box-shadow:inset 0 0 0 1px var(--pt-sv-line);}',
       '.pewter-thread-count{flex:none;min-width:1rem;text-align:center;font-size:.75rem;line-height:1rem;' +
         'font-weight:500;font-variant-numeric:tabular-nums;opacity:.65;}',
       'div[aria-selected="true"][data-pewter-thread-active="1"]{background-color:transparent !important;}',
@@ -1957,8 +1968,22 @@
       '.pt-job-pill[data-state="waiting"]{color:var(--pt-warning);box-shadow:inset 0 0 0 1px var(--pt-warning);}',
       '.pt-job-pill[data-state="running"]{color:var(--pt-success);}',
       '.pt-job-pill[data-state="stopped"],.pt-job-pill[data-state="failed"]{color:var(--pt-critical);}',
+      '.pt-job-pill[data-state="done"]{color:var(--pt-on-sv);opacity:.82;}',
       '.pt-job-proj{font-family:monospace;font-size:.75rem;padding:.125rem .4375rem;border-radius:.25rem;' +
         'background:var(--pt-surface);box-shadow:inset 0 0 0 1px var(--pt-sv-line);opacity:.9;}',
+      '.pt-job-backend{display:inline-flex;align-items:center;font-family:monospace;font-size:.75rem;font-weight:600;' +
+        'padding:.125rem .4375rem;border-radius:.25rem;background:var(--pt-surface);color:var(--pt-primary);' +
+        'box-shadow:inset 0 0 0 1px var(--pt-sv-line);}',
+      '.pt-job-vm{display:inline-flex;align-items:center;gap:.3rem;font-family:monospace;font-size:.75rem;font-weight:600;' +
+        'padding:.125rem .4375rem;border-radius:.25rem;background:var(--pt-surface);color:var(--pt-primary);' +
+        'box-shadow:inset 0 0 0 1px var(--pt-sv-line);}',
+      '.pt-job-vm[data-vm-state="running"],.pt-job-vm[data-vm-state="ready"],.pt-job-vm[data-vm-state="pushing"]{color:var(--pt-success);}',
+      '.pt-job-vm[data-vm-state="creating"],.pt-job-vm[data-vm-state="starting"],.pt-job-vm[data-vm-state="cloning"]{color:var(--pt-warning);}',
+      '.pt-job-vm[data-vm-state="failed"],.pt-job-vm[data-vm-state="error"]{color:var(--pt-critical);}',
+      '.pt-job-vm[data-vm-state="deleted"],.pt-job-vm[data-vm-state="stopped"]{color:var(--pt-on-sv);opacity:.78;}',
+      '.pt-job-branch{display:inline-flex;align-items:center;font-family:monospace;font-size:.75rem;' +
+        'padding:.125rem .4375rem;border-radius:.25rem;background:var(--pt-surface);color:var(--pt-on-surface);' +
+        'box-shadow:inset 0 0 0 1px var(--pt-sv-line);}',
       '.pt-job-metrics{flex:1;min-width:10rem;font-variant-numeric:tabular-nums;opacity:.88;' +
         'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
       '.pt-job-controls{flex:none;display:inline-flex;align-items:center;gap:.375rem;margin-left:auto;}',
@@ -1968,6 +1993,34 @@
       '.pt-job-btn:hover,.pt-job-btn:focus-visible{background:var(--pt-surface-hover);color:var(--pt-primary);}',
       '.pt-job-btn[data-danger="1"]:hover,.pt-job-btn[data-danger="1"]:focus-visible{color:var(--pt-critical);}',
       '.pt-job-btn:disabled{opacity:.42;cursor:default;}',
+
+      /* --- in-thread pinned status banner beneath thread header ------------- */
+      '.pt-pin-bar{display:flex;flex-direction:column;background:var(--pt-sv);color:var(--pt-on-sv);' +
+        'border-bottom:1px solid var(--pt-surface-line);font-size:.8125rem;line-height:1.25rem;}',
+      '.pt-pin-head{display:flex;align-items:center;gap:.5rem;padding:.375rem .75rem .375rem 1rem;min-height:2.125rem;}',
+      '.pt-pin-ico{flex:none;display:inline-flex;color:var(--pt-primary);}',
+      '.pt-pin-ico .pt-ico{width:1rem;height:1rem;}',
+      '.pt-pin-lead{flex:1;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '.pt-pin-meta{flex:none;font-size:.75rem;opacity:.72;white-space:nowrap;}',
+      '.pt-pin-toggle{flex:none;display:inline-flex;align-items:center;gap:.25rem;height:1.5rem;padding:0 .5rem;' +
+        'border-radius:.375rem;font-size:.75rem;font-weight:600;background:var(--pt-surface);color:var(--pt-on-surface);' +
+        'box-shadow:inset 0 0 0 1px var(--pt-sv-line);}',
+      '.pt-pin-toggle:hover,.pt-pin-toggle:focus-visible{background:var(--pt-surface-hover);color:var(--pt-primary);}',
+      '.pt-pin-body{display:flex;flex-direction:column;gap:.5rem;max-height:11rem;overflow-y:auto;' +
+        'padding:.125rem 1rem .625rem 2.5rem;font-size:.8125rem;line-height:1.3rem;}',
+      '.pt-pin-entry{display:flex;flex-direction:column;gap:.1875rem;padding-top:.375rem;' +
+        'border-top:1px solid var(--pt-sv-line);}',
+      '.pt-pin-entry:first-child{padding-top:0;border-top:0;}',
+      '.pt-pin-entry-top{display:flex;align-items:center;justify-content:space-between;gap:.5rem;}',
+      '.pt-pin-entry-who{font-size:.75rem;font-weight:600;opacity:.78;}',
+      '.pt-pin-unpin{flex:none;font-size:.72rem;font-weight:600;padding:.125rem .4375rem;border-radius:.25rem;' +
+        'background:var(--pt-surface);color:var(--pt-on-surface);box-shadow:inset 0 0 0 1px var(--pt-sv-line);opacity:.85;}',
+      '.pt-pin-unpin:hover,.pt-pin-unpin:focus-visible{opacity:1;color:var(--pt-critical);}',
+      '.pt-pin-line{white-space:pre-wrap;word-break:break-word;}',
+      '.pt-pin-bullet{position:relative;padding-left:.875rem;white-space:pre-wrap;word-break:break-word;}',
+      '.pt-pin-bullet::before{content:"•";position:absolute;left:.125rem;opacity:.7;}',
+      '.pt-pin-body code{font-family:monospace;font-size:.76rem;padding:.05rem .3rem;border-radius:.25rem;' +
+        'background:var(--pt-surface);box-shadow:inset 0 0 0 1px var(--pt-sv-line);}',
 
       /* --- thread list & new-thread starter slots --------------------------- */
       '.pt-slot-body{flex:1;min-height:0;background:var(--pt-surface);color:var(--pt-on-surface);padding:0 0 1rem;}',
@@ -1990,6 +2043,9 @@
         'border-radius:.375rem;font-family:monospace;font-size:.78rem;font-weight:600;' +
         'background:var(--pt-surface);color:var(--pt-primary);box-shadow:inset 0 0 0 1px var(--pt-sv-line);}',
       '.pt-starter-chip:hover,.pt-starter-chip:focus-visible{background:var(--pt-surface-hover);}',
+      '.pt-starter-chip[aria-pressed="true"]{background:var(--pt-primary);color:var(--pt-on-primary);box-shadow:none;}',
+      '.pt-starter-chip[aria-pressed="true"]:hover,.pt-starter-chip[aria-pressed="true"]:focus-visible{background:var(--pt-primary-hover);}',
+      '.pt-starter-chip:disabled{opacity:.42;cursor:default;}',
       '.pt-text-btn{align-self:flex-start;display:inline-flex;align-items:center;height:2rem;margin-top:.25rem;' +
         'padding:0 .75rem;border-radius:.5rem;background:var(--pt-primary);color:var(--pt-on-primary);' +
         'font-size:.875rem;line-height:1.125rem;font-weight:500;}',
@@ -2591,19 +2647,42 @@
             return fetchSingleEventCached(roomId, eid);
           })
         ).then(function (pinEvents) {
+          var threadPinsByRoot = new Map();
+          var prevReplyMap = cached ? cached.replyToRoot : new Map();
+          var replyToRoot = new Map(prevReplyMap);
+
           for (var j = 0; j < pinEvents.length; j += 1) {
             var pev = pinEvents[j];
             if (!pev || !pev.event_id) continue;
             if (pev.type !== 'm.room.message') continue;
             if (pev.unsigned && pev.unsigned.redacted_because) continue;
+            var pRel = pev.content && pev.content['m.relates_to'];
+            if (pRel && pRel.rel_type === 'm.thread' && pRel.event_id) {
+              var pRootId = pRel.event_id;
+              var bucket = threadPinsByRoot.get(pRootId);
+              if (!bucket) {
+                bucket = [];
+                threadPinsByRoot.set(pRootId, bucket);
+              }
+              bucket.push(pev);
+              replyToRoot.set(pev.event_id, pRootId);
+              continue;
+            }
             byId.set(pev.event_id, pev);
           }
+
+          threadPinsByRoot.forEach(function (arr) {
+            arr.sort(function (a, b) {
+              var ia = pinnedIds.indexOf(a.event_id);
+              var ib = pinnedIds.indexOf(b.event_id);
+              if (ia !== ib) return ib - ia;
+              return Number(b.origin_server_ts || 0) - Number(a.origin_server_ts || 0);
+            });
+          });
 
           var seenMap = loadSeenMap();
           var seedInitialSeen = Object.keys(seenMap).length === 0;
           var items = [];
-          var prevReplyMap = cached ? cached.replyToRoot : new Map();
-          var replyToRoot = new Map(prevReplyMap);
 
           byId.forEach(function (rootEv, eid) {
             var rel =
@@ -2656,6 +2735,7 @@
             items: items,
             pinnedSet: pinnedSet,
             pinnedIds: pinnedIds,
+            threadPinsByRoot: threadPinsByRoot,
             replyToRoot: replyToRoot,
             fetchedAt: Date.now(),
           };
@@ -2717,6 +2797,14 @@
         ) {
           rememberMember(rid, ev.state_key, ev.content.displayname || '', ev.content.avatar_url || null);
         } else if (ev.type === 'm.room.pinned_events') {
+          roomDirty = true;
+        } else if (
+          ev.type === THREAD_PINS_STATE_TYPE &&
+          typeof ev.state_key === 'string' &&
+          ev.state_key.charAt(0) === '$'
+        ) {
+          rememberThreadPinIds(rid, ev.state_key, ev.content || null);
+          jobsTouched = true;
           roomDirty = true;
         } else if (
           ev.type === JOB_STATE_TYPE &&
@@ -2949,16 +3037,19 @@
       evType === 'm.room.message' &&
       content &&
       typeof content === 'object' &&
-      threadUiState.selectedFolder &&
+      (threadUiState.selectedVm || threadUiState.selectedFolder || threadUiState.selectedBackend) &&
       isJobsRoom(roomId)
     ) {
-      content[JOB_FOLDER_KEY] = threadUiState.selectedFolder;
+      if (threadUiState.selectedVm) {
+        content[JOB_VM_KEY] = true;
+      } else if (threadUiState.selectedFolder) {
+        content[JOB_FOLDER_KEY] = threadUiState.selectedFolder;
+      }
       if (
         threadUiState.open &&
         threadUiState.mode === 'create' &&
         threadUiState.roomId === roomId &&
-        typeof content.body === 'string' &&
-        !/@ligand:[A-Za-z0-9_-]+/.test(content.body)
+        typeof content.body === 'string'
       ) {
         var projRec = roomProjectsCache.get(roomId);
         var defaultProj =
@@ -2967,8 +3058,31 @@
             projRec.projects[0] &&
             projRec.projects[0].name) ||
           'ligand';
-        var tagPrefix = '@ligand:' + defaultProj + ' ';
-        content.body = tagPrefix + content.body.replace(/^(?:@?ligand\b[:\s]*)/i, '');
+        var bk =
+          (threadUiState.selectedVm || threadUiState.selectedFolder) &&
+          (threadUiState.selectedBackend === 'cc' || threadUiState.selectedBackend === 'agy')
+            ? ''
+            : threadUiState.selectedBackend;
+        var hasMention = /@ligand:[A-Za-z0-9_.-]+/.test(content.body);
+        if (!hasMention && (threadUiState.selectedVm || threadUiState.selectedFolder || bk)) {
+          var tagPrefix = '@ligand:' + defaultProj + (bk ? ' ' + bk : '') + ' ';
+          content.body = tagPrefix + content.body.replace(/^(?:@?ligand\b[:\s]*)/i, '');
+          if (typeof content.formatted_body === 'string') {
+            content.formatted_body = escapeHtml(tagPrefix) + content.formatted_body;
+          }
+        } else if (hasMention && bk) {
+          var mentionWithoutBackend =
+            /(@ligand:[A-Za-z0-9][\w.-]{0,63})(?![ \t]+(?:cc|claude-code|agy|antigravity|native)(?=$|[\s.,:;!?]))/i;
+          if (mentionWithoutBackend.test(content.body)) {
+            content.body = content.body.replace(mentionWithoutBackend, '$1 ' + bk);
+            if (typeof content.formatted_body === 'string') {
+              content.formatted_body = content.formatted_body.replace(
+                mentionWithoutBackend,
+                '$1 ' + escapeHtml(bk)
+              );
+            }
+          }
+        }
       }
     }
     return activeRoot;
@@ -3008,6 +3122,8 @@
           if (!capturedCreate || !newEid) return;
           capturedCreate = false;
           threadUiState.selectedFolder = '';
+          threadUiState.selectedVm = false;
+          threadUiState.selectedBackend = '';
           threadUiState.folderBrowserOpen = false;
           mxFetchJson(
             '/_matrix/client/v3/rooms/' +
@@ -3106,6 +3222,120 @@
     }
   }
 
+  function formatVmCostEur(cost) {
+    var v = Number(cost);
+    if (typeof cost !== 'number' || !isFinite(v) || v < 0) return '';
+    if (v === 0) return '€0.00';
+    if (v < 0.01) return '€' + v.toFixed(3);
+    return '€' + v.toFixed(2);
+  }
+
+  function vmStateLabel(vState) {
+    switch (vState) {
+      case 'creating':
+      case 'starting':
+      case 'booting':
+        return 'VM starting';
+      case 'cloning':
+        return 'VM cloning';
+      case 'running':
+      case 'ready':
+        return 'VM live';
+      case 'pushing':
+        return 'VM pushing';
+      case 'snapshotting':
+      case 'saving':
+        return 'VM snapshotting';
+      case 'deleted':
+      case 'reaped':
+      case 'stopped':
+        return 'VM deleted';
+      case 'failed':
+      case 'error':
+        return 'VM failed';
+      default:
+        return vState ? 'VM ' + vState : 'VM';
+    }
+  }
+
+  function formatJobBackendInfo(job) {
+    var raw = job && typeof job.backend === 'string' ? job.backend.trim().toLowerCase() : '';
+    if (!raw || raw === 'native') return null;
+    if (raw === 'claude-code' || raw === 'cc') {
+      return {
+        id: 'claude-code',
+        barLabel: 'Claude Code',
+        compact: 'CC',
+        tooltip: 'Backend: Claude Code',
+      };
+    }
+    if (raw === 'agy' || raw === 'antigravity') {
+      return {
+        id: 'agy',
+        barLabel: 'Antigravity',
+        compact: 'AGY',
+        tooltip: 'Backend: Antigravity',
+      };
+    }
+    return {
+      id: raw,
+      barLabel: raw,
+      compact: raw.toUpperCase(),
+      tooltip: 'Backend: ' + raw,
+    };
+  }
+
+  function formatJobVmInfo(job) {
+    if (!job || !job.vm) return null;
+    if (job.vm === true) {
+      return {
+        state: 'creating',
+        stateLabel: 'VM',
+        serverType: '',
+        costText: '',
+        branch: '',
+        barLabel: 'VM',
+        compact: 'VM',
+        tooltip: 'Throwaway Cloud VM',
+        sig: 'true',
+      };
+    }
+    if (typeof job.vm !== 'object') return null;
+    var vm = job.vm;
+    var state = typeof vm.state === 'string' ? vm.state.trim().toLowerCase() : '';
+    var sLabel = vmStateLabel(state);
+    var sType =
+      typeof vm.server_type === 'string'
+        ? vm.server_type.trim()
+        : typeof vm.type === 'string'
+          ? vm.type.trim()
+          : '';
+    var costText = formatVmCostEur(vm.cost_eur);
+    var branch =
+      typeof vm.branch === 'string' ? vm.branch.trim().replace(/^refs\/heads\//, '') : '';
+    var barBits = [sLabel];
+    if (sType) barBits.push(sType);
+    if (costText) barBits.push(costText);
+    var compactBits = [sLabel];
+    if (costText) compactBits.push(costText);
+    if (branch) compactBits.push(branch);
+    var tipBits = ['Throwaway Cloud VM', sLabel];
+    if (sType) tipBits.push('type: ' + sType);
+    if (costText) tipBits.push('cost: ' + costText);
+    if (branch) tipBits.push('branch: ' + branch);
+    return {
+      state: state || 'running',
+      stateLabel: sLabel,
+      serverType: sType,
+      costText: costText,
+      branch: branch,
+      barLabel: barBits.join(' · '),
+      compact: compactBits.join(' · '),
+      tooltip: tipBits.join(' · '),
+      sig: [state, sType, costText, branch].join(':'),
+    };
+  }
+
   function formatJobMetricsSummary(job, uiState) {
     var parts = [];
     var actA = typeof job.active_agents === 'number' ? job.active_agents : null;
@@ -3201,9 +3431,22 @@
       })
       .then(function () {
         roomJobsInflight.delete(key);
-        var nextState = action === 'pause' ? 'paused' : action === 'resume' ? 'running' : 'stopped';
+        var nextState =
+          action === 'pause'
+            ? 'paused'
+            : action === 'resume'
+              ? 'running'
+              : action === 'finish'
+                ? 'done'
+                : 'stopped';
+        var patch = { state: nextState, waiting_for_human: false, updated_at: Date.now() / 1000 };
+        if (action === 'finish') {
+          var curJob = getJobStateForThread(roomId, rootId);
+          var curVm = curJob && typeof curJob.vm === 'object' ? curJob.vm : {};
+          patch.vm = Object.assign({}, curVm, { state: 'deleted' });
+        }
         roomJobsOptimistic.set(key, {
-          patch: { state: nextState, waiting_for_human: false, updated_at: Date.now() / 1000 },
+          patch: patch,
           expiresAt: Date.now() + 8000,
         });
         renderMountedThreadSlots(true);
@@ -3244,6 +3487,36 @@
       bar.appendChild(proj);
     }
 
+    var backendInfo = formatJobBackendInfo(job);
+    if (backendInfo) {
+      var bkBadge = document.createElement('span');
+      bkBadge.className = 'pt-job-backend';
+      bkBadge.setAttribute('data-pt-job-backend', backendInfo.id);
+      bkBadge.textContent = backendInfo.barLabel;
+      bkBadge.title = backendInfo.tooltip;
+      bar.appendChild(bkBadge);
+    }
+
+    var vmInfo = formatJobVmInfo(job);
+    if (vmInfo) {
+      var vmBadge = document.createElement('span');
+      vmBadge.className = 'pt-job-vm';
+      vmBadge.setAttribute('data-pt-job-vm', vmInfo.state);
+      vmBadge.setAttribute('data-vm-state', vmInfo.state);
+      vmBadge.textContent = vmInfo.barLabel;
+      vmBadge.title = vmInfo.tooltip;
+      bar.appendChild(vmBadge);
+
+      if (vmInfo.branch) {
+        var brBadge = document.createElement('span');
+        brBadge.className = 'pt-job-branch';
+        brBadge.setAttribute('data-pt-job-branch', vmInfo.branch);
+        brBadge.textContent = '⎇ ' + vmInfo.branch;
+        brBadge.title = 'Pushed branch: ' + vmInfo.branch;
+        bar.appendChild(brBadge);
+      }
+    }
+
     var summary = formatJobMetricsSummary(job, uiState);
     var tip = formatJobMembersTooltip(job);
     if (summary || tip) {
@@ -3257,6 +3530,11 @@
     var swarmId = typeof job.swarm_id === 'string' && job.swarm_id.indexOf('swm_') === 0 ? job.swarm_id : '';
     var sessionId = typeof job.session_id === 'string' && job.session_id.indexOf('ses_') === 0 ? job.session_id : '';
     var busy = roomJobsInflight.has(roomId + '|' + rootId);
+    var projRec = roomProjectsCache.get(roomId);
+    var canAdminJob = !projRec || projRec.canPickFolder !== false;
+    var vmLive = Boolean(
+      vmInfo && vmInfo.state !== 'deleted' && vmInfo.state !== 'reaped' && vmInfo.state !== 'stopped'
+    );
     var controls = document.createElement('div');
     controls.className = 'pt-job-controls';
 
@@ -3284,8 +3562,31 @@
       controls.appendChild(resBtn);
     }
 
+    if (sessionId && vmLive && canAdminJob) {
+      var finishBtn = document.createElement('button');
+      finishBtn.type = 'button';
+      finishBtn.className = 'pt-job-btn';
+      finishBtn.setAttribute('data-pt-job-action', 'finish');
+      finishBtn.disabled = busy || uiState === 'running';
+      finishBtn.textContent = 'Finish VM';
+      finishBtn.title =
+        uiState === 'running'
+          ? 'Wait for the current turn to end (or click Stop first) before pushing & deleting the VM'
+          : 'Push branch to GitHub & delete throwaway VM';
+      finishBtn.addEventListener('click', function () {
+        sendJobControlAction(roomId, rootId, sessionId, 'finish');
+      });
+      controls.appendChild(finishBtn);
+    }
+
     var stopTarget = swarmId || sessionId;
-    if (stopTarget && (uiState === 'running' || uiState === 'waiting' || uiState === 'paused')) {
+    var showStop = Boolean(
+      stopTarget &&
+        (swarmId || !vmLive
+          ? uiState === 'running' || uiState === 'waiting' || uiState === 'paused'
+          : uiState === 'running')
+    );
+    if (showStop) {
       var stopBtn = document.createElement('button');
       stopBtn.type = 'button';
       stopBtn.className = 'pt-job-btn';
@@ -3371,6 +3672,394 @@
     }
   }
 
+  function rememberThreadPinIds(roomId, rootId, content) {
+    if (!roomId || !rootId || rootId.charAt(0) !== '$') return;
+    var m = roomThreadPinIdsCache.get(roomId);
+    if (!m) {
+      m = new Map();
+      roomThreadPinIdsCache.set(roomId, m);
+    }
+    var list = Array.isArray(content && content.pinned)
+      ? content.pinned.filter(function (x) {
+          return typeof x === 'string' && x.charAt(0) === '$';
+        })
+      : [];
+    m.set(rootId, list);
+    roomThreadPinsFetched.add(roomId + '|' + rootId);
+    var rec = roomThreadsCache.get(roomId);
+    if (rec && rec.replyToRoot) {
+      for (var i = 0; i < list.length; i += 1) {
+        rec.replyToRoot.set(list[i], rootId);
+      }
+    }
+  }
+
+  function ensureThreadPinsForThread(roomId, rootId, force) {
+    if (!roomId || !rootId || rootId.charAt(0) !== '$' || !storedAccessToken()) {
+      return Promise.resolve([]);
+    }
+    var key = roomId + '|' + rootId;
+    if (!force && roomThreadPinsInflight.has(key)) {
+      return roomThreadPinsInflight.get(key);
+    }
+    var p = mxFetchJson(
+      '/_matrix/client/v3/rooms/' +
+        encodeURIComponent(roomId) +
+        '/state/' +
+        encodeURIComponent(THREAD_PINS_STATE_TYPE) +
+        '/' +
+        encodeURIComponent(rootId)
+    )
+      .catch(function () {
+        return { pinned: [] };
+      })
+      .then(function (data) {
+        rememberThreadPinIds(roomId, rootId, data);
+        var rm = roomThreadPinIdsCache.get(roomId);
+        var ids = (rm && rm.get(rootId)) || [];
+        return Promise.all(
+          ids.map(function (eid) {
+            return fetchSingleEventCached(roomId, eid);
+          })
+        );
+      })
+      .then(function (evs) {
+        roomThreadPinsInflight.delete(key);
+        renderMountedThreadSlots(true);
+        return evs;
+      })
+      .catch(function () {
+        roomThreadPinsInflight.delete(key);
+        return [];
+      });
+    roomThreadPinsInflight.set(key, p);
+    return p;
+  }
+
+  function resolveThreadPinnedEvents(roomId, rootId, rec) {
+    if (!roomId || !rootId) return [];
+    var ids = null;
+    var cli = window.__pewterMatrixClient;
+    var room = cli && typeof cli.getRoom === 'function' ? cli.getRoom(roomId) : null;
+    if (room && room.currentState && typeof room.currentState.getStateEvents === 'function') {
+      var stEv = room.currentState.getStateEvents(THREAD_PINS_STATE_TYPE, rootId);
+      var stContent = stEv && typeof stEv.getContent === 'function' ? stEv.getContent() : null;
+      if (stContent && Array.isArray(stContent.pinned)) {
+        ids = stContent.pinned.filter(function (x) {
+          return typeof x === 'string' && x.charAt(0) === '$';
+        });
+        rememberThreadPinIds(roomId, rootId, { pinned: ids });
+      }
+    }
+    if (!ids) {
+      var rm = roomThreadPinIdsCache.get(roomId);
+      if (rm && rm.has(rootId)) {
+        ids = rm.get(rootId) || [];
+      }
+    }
+    var key = roomId + '|' + rootId;
+    if (!ids && !roomThreadPinsFetched.has(key) && !roomThreadPinsInflight.has(key)) {
+      ensureThreadPinsForThread(roomId, rootId, false);
+    }
+
+    var ordered = [];
+    var seen = new Set();
+    var missingIds = [];
+    if (Array.isArray(ids)) {
+      for (var i = ids.length - 1; i >= 0; i -= 1) {
+        var eid = ids[i];
+        if (!eid || seen.has(eid)) continue;
+        seen.add(eid);
+        var cachedEv = eventByIdCache.get(roomId + '|' + eid);
+        var liveEv =
+          !cachedEv && room && typeof room.findEventById === 'function'
+            ? room.findEventById(eid)
+            : null;
+        if (cachedEv) {
+          if (!(cachedEv.unsigned && cachedEv.unsigned.redacted_because)) {
+            ordered.push(cachedEv);
+          }
+        } else if (liveEv) {
+          ordered.push({
+            event_id: eid,
+            sender: typeof liveEv.getSender === 'function' ? liveEv.getSender() : liveEv.sender,
+            origin_server_ts:
+              typeof liveEv.getTs === 'function' ? liveEv.getTs() : liveEv.origin_server_ts,
+            content: effectiveEventRecord(liveEv).content,
+          });
+        } else {
+          missingIds.push(eid);
+        }
+      }
+    }
+    if (missingIds.length > 0 && !roomThreadPinsInflight.has(key)) {
+      var mp = Promise.all(
+        missingIds.map(function (eid) {
+          return fetchSingleEventCached(roomId, eid);
+        })
+      ).then(function () {
+        roomThreadPinsInflight.delete(key);
+        renderMountedThreadSlots(true);
+      });
+      roomThreadPinsInflight.set(key, mp);
+    }
+
+    var legacy = (rec && rec.threadPinsByRoot && rec.threadPinsByRoot.get(rootId)) || [];
+    for (var j = 0; j < legacy.length; j += 1) {
+      var lev = legacy[j];
+      if (lev && lev.event_id && !seen.has(lev.event_id)) {
+        seen.add(lev.event_id);
+        ordered.push(lev);
+      }
+    }
+    return ordered;
+  }
+
+  function unpinThreadEvent(roomId, rootId, eventId) {
+    if (!roomId || !rootId || !eventId) return;
+    var statePath =
+      '/_matrix/client/v3/rooms/' +
+      encodeURIComponent(roomId) +
+      '/state/' +
+      encodeURIComponent(THREAD_PINS_STATE_TYPE) +
+      '/' +
+      encodeURIComponent(rootId);
+    mxFetchJson(statePath)
+      .catch(function () {
+        return { pinned: [] };
+      })
+      .then(function (cur) {
+        var list = Array.isArray(cur && cur.pinned) ? cur.pinned.slice() : [];
+        var next = list.filter(function (x) {
+          return x !== eventId;
+        });
+        if (next.length !== list.length) {
+          rememberThreadPinIds(roomId, rootId, { pinned: next });
+          return mxFetchJson(statePath, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pinned: next }),
+          });
+        }
+        return unpinRoomEvent(roomId, eventId);
+      })
+      .then(function () {
+        threadUiState.error = '';
+        renderMountedThreadSlots(true);
+        invalidateRoomThreads(roomId, true);
+      })
+      .catch(function (err) {
+        threadUiState.error =
+          err && err.status === 403
+            ? 'Moderator permission required to update thread pins.'
+            : (err && err.message) || 'Could not unpin message.';
+        renderMountedThreadSlots(true);
+      });
+  }
+
+  function isThreadPinCollapsed(rootId) {
+    try {
+      return window.localStorage.getItem('pewter_thread_pin_collapsed:' + rootId) === '1';
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  function setThreadPinCollapsed(rootId, collapsed) {
+    try {
+      if (collapsed) {
+        window.localStorage.setItem('pewter_thread_pin_collapsed:' + rootId, '1');
+      } else {
+        window.localStorage.removeItem('pewter_thread_pin_collapsed:' + rootId);
+      }
+    } catch (_e) {}
+  }
+
+  function livePinnedEventBody(roomId, pev) {
+    var cli = window.__pewterMatrixClient;
+    var room = cli && typeof cli.getRoom === 'function' ? cli.getRoom(roomId) : null;
+    var liveEv =
+      room && pev && pev.event_id && typeof room.findEventById === 'function'
+        ? room.findEventById(pev.event_id)
+        : null;
+    var eff = effectiveEventRecord(liveEv || pev).content;
+    return stripFallbackQuotePlain(eff.body || '').trim();
+  }
+
+  function appendInlineMarkdownDom(parent, text) {
+    var s = String(text || '');
+    var tokenRe = /\*\*([^*]+)\*\*|`([^`]+)`/g;
+    var last = 0;
+    var m;
+    while ((m = tokenRe.exec(s)) !== null) {
+      if (m.index > last) {
+        parent.appendChild(document.createTextNode(s.slice(last, m.index)));
+      }
+      if (m[1] !== undefined) {
+        var strong = document.createElement('strong');
+        strong.appendChild(document.createTextNode(m[1]));
+        parent.appendChild(strong);
+      } else if (m[2] !== undefined) {
+        var code = document.createElement('code');
+        code.appendChild(document.createTextNode(m[2]));
+        parent.appendChild(code);
+      }
+      last = m.index + m[0].length;
+    }
+    if (last < s.length) {
+      parent.appendChild(document.createTextNode(s.slice(last)));
+    }
+  }
+
+  function unpinRoomEvent(roomId, eventId) {
+    if (!roomId || !eventId) return;
+    mxFetchJson(
+      '/_matrix/client/v3/rooms/' +
+        encodeURIComponent(roomId) +
+        '/state/m.room.pinned_events/'
+    )
+      .catch(function () {
+        return { pinned: [] };
+      })
+      .then(function (cur) {
+        var list = Array.isArray(cur && cur.pinned) ? cur.pinned.slice() : [];
+        var next = list.filter(function (x) {
+          return x !== eventId;
+        });
+        if (next.length === list.length) return null;
+        return mxFetchJson(
+          '/_matrix/client/v3/rooms/' +
+            encodeURIComponent(roomId) +
+            '/state/m.room.pinned_events/',
+          {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pinned: next }),
+          }
+        );
+      })
+      .then(function () {
+        threadUiState.error = '';
+        invalidateRoomThreads(roomId, true);
+      })
+      .catch(function (err) {
+        threadUiState.error =
+          err && err.status === 403
+            ? 'Moderator permission required to update pinned messages.'
+            : (err && err.message) || 'Could not unpin message.';
+        renderMountedThreadSlots(true);
+      });
+  }
+
+  function buildThreadPinsBarDom(roomId, rootId, threadPins) {
+    var collapsed = isThreadPinCollapsed(rootId);
+    var settings = cinnySettings();
+    var bar = document.createElement('div');
+    bar.className = 'pt-pin-bar';
+    bar.setAttribute('data-pt-thread-pins', '1');
+
+    var topEv = threadPins[0];
+    var topBody = livePinnedEventBody(roomId, topEv);
+    var firstLine = (topBody.split('\n')[0] || 'Pinned status')
+      .replace(/^#{1,6}\s+/, '')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .trim();
+
+    var head = document.createElement('div');
+    head.className = 'pt-pin-head';
+
+    var ico = document.createElement('span');
+    ico.className = 'pt-pin-ico';
+    ico.setAttribute('aria-hidden', 'true');
+    ico.innerHTML = ptIcon(ICON_PIN_FILLED, '');
+    head.appendChild(ico);
+
+    var lead = document.createElement('span');
+    lead.className = 'pt-pin-lead';
+    lead.setAttribute('data-pt-pin-lead', '1');
+    lead.textContent =
+      threadPins.length > 1
+        ? firstLine + ' (+' + (threadPins.length - 1) + ' more)'
+        : firstLine;
+    head.appendChild(lead);
+
+    var meta = document.createElement('span');
+    meta.className = 'pt-pin-meta';
+    var topWhen = formatLocalTime(topEv && topEv.origin_server_ts, settings);
+    meta.textContent =
+      senderLabel(roomId, topEv && topEv.sender) + (topWhen ? ' · ' + topWhen : '');
+    head.appendChild(meta);
+
+    var toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'pt-pin-toggle';
+    toggleBtn.setAttribute('data-pt-pin-toggle', '1');
+    toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    toggleBtn.textContent = collapsed ? 'Show' : 'Hide';
+    toggleBtn.addEventListener('click', function () {
+      setThreadPinCollapsed(rootId, !isThreadPinCollapsed(rootId));
+      renderMountedThreadSlots(true);
+    });
+    head.appendChild(toggleBtn);
+    bar.appendChild(head);
+
+    if (!collapsed) {
+      var bodyWrap = document.createElement('div');
+      bodyWrap.className = 'pt-pin-body';
+      bodyWrap.setAttribute('data-pt-pin-body', '1');
+
+      for (var i = 0; i < threadPins.length; i += 1) {
+        (function (pev, idx) {
+          var entry = document.createElement('div');
+          entry.className = 'pt-pin-entry';
+          entry.setAttribute('data-pt-pin-event', pev.event_id || '');
+
+          var entryTop = document.createElement('div');
+          entryTop.className = 'pt-pin-entry-top';
+          var who = document.createElement('span');
+          who.className = 'pt-pin-entry-who';
+          var wTime = formatLocalTime(pev.origin_server_ts, settings);
+          who.textContent =
+            (threadPins.length > 1 ? '#' + (idx + 1) + ' · ' : '') +
+            senderLabel(roomId, pev.sender) +
+            (wTime ? ' · ' + wTime : '');
+          entryTop.appendChild(who);
+
+          if (pev.event_id) {
+            var unpinBtn = document.createElement('button');
+            unpinBtn.type = 'button';
+            unpinBtn.className = 'pt-pin-unpin';
+            unpinBtn.setAttribute('data-pt-unpin-event', pev.event_id);
+            unpinBtn.title = 'Unpin message';
+            unpinBtn.textContent = 'Unpin';
+            unpinBtn.addEventListener('click', function () {
+              unpinThreadEvent(roomId, rootId, pev.event_id);
+            });
+            entryTop.appendChild(unpinBtn);
+          }
+          entry.appendChild(entryTop);
+
+          var fullText = livePinnedEventBody(roomId, pev);
+          var lines = fullText ? fullText.split('\n') : [];
+          for (var li = 0; li < lines.length; li += 1) {
+            var rawLine = lines[li];
+            if (!rawLine.trim()) continue;
+            var bulletM = rawLine.match(/^\s*[-*]\s+([\s\S]+)$/);
+            var lineDiv = document.createElement('div');
+            lineDiv.className = bulletM ? 'pt-pin-bullet' : 'pt-pin-line';
+            appendInlineMarkdownDom(lineDiv, bulletM ? bulletM[1] : rawLine);
+            entry.appendChild(lineDiv);
+          }
+          bodyWrap.appendChild(entry);
+        })(threadPins[i], i);
+      }
+      bar.appendChild(bodyWrap);
+    }
+
+    return bar;
+  }
+
   function renderTopbarSlot(slotEl, roomId, force) {
     if (!slotEl) return;
     if (!threadUiState.open || threadUiState.roomId !== roomId) {
@@ -3382,8 +4071,19 @@
     var roomLabel = roomDisplayLabel(roomId);
     var rec = roomThreadsCache.get(roomId);
     var isPinned = !!(mode === 'thread' && rec && rec.pinnedSet && rec.pinnedSet.has(rootId));
+    var threadPins = mode === 'thread' ? resolveThreadPinnedEvents(roomId, rootId, rec) : [];
+    var pinCollapsed = mode === 'thread' && rootId ? isThreadPinCollapsed(rootId) : false;
+    var pinSig =
+      threadPins
+        .map(function (pev) {
+          return (pev.event_id || '') + ':' + livePinnedEventBody(roomId, pev).length;
+        })
+        .join(',') + (pinCollapsed ? '|c1' : '|c0');
     var tc = mode === 'thread' ? activeThreadTitleAndCount(roomId, rootId) : { title: '', count: 0 };
     var job = mode === 'thread' ? getJobStateForThread(roomId, rootId) : null;
+    if (job) loadJobsProjectsForRoom(roomId);
+    var topProjRec = roomProjectsCache.get(roomId);
+    var canAdminTop = !topProjRec || topProjRec.canPickFolder !== false;
     var jobUi = job ? normalizedJobUiState(job) : '';
     var jobMetrics = job ? formatJobMetricsSummary(job, jobUi) : '';
     var errMsg = threadUiState.error || threadUiState.jobError || '';
@@ -3391,18 +4091,24 @@
     var busyJob = job ? roomJobsInflight.has(roomId + '|' + rootId) : false;
 
     var jobFolder = job ? String(job.cwd || job.folder || job.path || '') : '';
+    var jobVmInfo = job ? formatJobVmInfo(job) : null;
+    var jobBackendInfo = job ? formatJobBackendInfo(job) : null;
     var sig = [
       mode,
       roomId,
       rootId,
       roomLabel,
       isPinned ? 'p1' : 'p0',
+      pinSig,
       tc.title,
       tc.count,
       listTotal,
       jobUi,
       jobMetrics,
       jobFolder,
+      jobVmInfo ? jobVmInfo.sig : '',
+      jobBackendInfo ? jobBackendInfo.id : '',
+      canAdminTop ? 'adm1' : 'adm0',
       busyJob ? 'b1' : 'b0',
       errMsg,
     ].join('|');
@@ -3533,6 +4239,10 @@
       wrap.appendChild(buildJobHeaderBarDom(roomId, rootId, job));
     }
 
+    if (threadPins.length > 0) {
+      wrap.appendChild(buildThreadPinsBarDom(roomId, rootId, threadPins));
+    }
+
     if (errMsg) {
       var errDiv = document.createElement('div');
       errDiv.className = 'pt-head-err';
@@ -3567,6 +4277,8 @@
       roomLabel,
       jobsRoom ? 'jobs' : 'std',
       threadUiState.selectedFolder,
+      threadUiState.selectedVm ? 'vm1' : 'vm0',
+      threadUiState.selectedBackend,
       threadUiState.folderBrowserOpen ? 'fb1' : 'fb0',
       threadUiState.folderBrowsePath,
       JSON.stringify(projInfo.projects),
@@ -3599,13 +4311,88 @@
         chip.setAttribute('data-pt-starter-project', proj);
         chip.textContent = pFolder ? '@ligand:' + proj + ' (' + pFolder + ')' : '@ligand:' + proj;
         chip.addEventListener('click', function () {
-          insertDictatedText('@ligand:' + proj + ' ', { submit: false });
+          var suffix = threadUiState.selectedBackend ? ' ' + threadUiState.selectedBackend + ' ' : ' ';
+          insertDictatedText('@ligand:' + proj + suffix, { submit: false });
         });
         chips.appendChild(chip);
       });
       card.appendChild(chips);
 
-      if (projInfo.canPickFolder) {
+      var bkBox = document.createElement('div');
+      bkBox.className = 'pt-folder-box';
+      bkBox.setAttribute('data-pt-backend-picker', '1');
+      var bkHead = document.createElement('div');
+      bkHead.className = 'pt-folder-head';
+      var bkLabel = document.createElement('span');
+      bkLabel.textContent = 'Backend:';
+      bkHead.appendChild(bkLabel);
+      var bkChips = document.createElement('div');
+      bkChips.className = 'pt-starter-chips';
+      bkChips.style.marginTop = '0';
+      var sandboxLocked = Boolean(threadUiState.selectedVm || threadUiState.selectedFolder);
+      [
+        { id: '', label: 'Default' },
+        { id: 'cc', label: 'Claude Code', unsandboxedOnly: true },
+        { id: 'agy', label: 'Antigravity', unsandboxedOnly: true },
+        { id: 'native', label: 'Native' },
+      ].forEach(function (opt) {
+        var bBtn = document.createElement('button');
+        bBtn.type = 'button';
+        bBtn.className = 'pt-starter-chip';
+        bBtn.setAttribute('data-pt-backend-choice', opt.id || 'default');
+        var active = threadUiState.selectedBackend === opt.id;
+        bBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        bBtn.textContent = opt.label;
+        if (opt.unsandboxedOnly && sandboxLocked) {
+          bBtn.disabled = true;
+          bBtn.title = 'Claude Code & Antigravity run unsandboxed only (disable Throwaway VM / ~/ folder first)';
+        }
+        bBtn.addEventListener('click', function () {
+          threadUiState.selectedBackend = opt.id;
+          renderMountedThreadSlots(true);
+        });
+        bkChips.appendChild(bBtn);
+      });
+      bkHead.appendChild(bkChips);
+      bkBox.appendChild(bkHead);
+      card.appendChild(bkBox);
+
+      var vmBox = document.createElement('div');
+      vmBox.className = 'pt-folder-box';
+      vmBox.setAttribute('data-pt-vm-picker', '1');
+      var vmHead = document.createElement('div');
+      vmHead.className = 'pt-folder-head';
+      var vmStatus = document.createElement('span');
+      if (threadUiState.selectedVm) {
+        vmStatus.className = 'pt-folder-active';
+        vmStatus.setAttribute('data-pt-selected-vm', '1');
+        vmStatus.textContent = 'Target: Throwaway Cloud VM (zero-secret Git clone → ligand/*)';
+      } else {
+        vmStatus.textContent = 'Target: local worker sandbox';
+      }
+      var vmBtn = document.createElement('button');
+      vmBtn.type = 'button';
+      vmBtn.className = 'pt-starter-chip';
+      vmBtn.setAttribute('data-pt-vm-toggle', '1');
+      vmBtn.setAttribute('aria-pressed', threadUiState.selectedVm ? 'true' : 'false');
+      vmBtn.textContent = threadUiState.selectedVm ? '✓ Throwaway VM enabled' : 'Run on Throwaway VM';
+      vmBtn.addEventListener('click', function () {
+        threadUiState.selectedVm = !threadUiState.selectedVm;
+        if (threadUiState.selectedVm) {
+          threadUiState.selectedFolder = '';
+          threadUiState.folderBrowserOpen = false;
+          if (threadUiState.selectedBackend === 'cc' || threadUiState.selectedBackend === 'agy') {
+            threadUiState.selectedBackend = '';
+          }
+        }
+        renderMountedThreadSlots(true);
+      });
+      vmHead.appendChild(vmStatus);
+      vmHead.appendChild(vmBtn);
+      vmBox.appendChild(vmHead);
+      card.appendChild(vmBox);
+
+      if (projInfo.canPickFolder && !threadUiState.selectedVm) {
         var fBox = document.createElement('div');
         fBox.className = 'pt-folder-box';
         fBox.setAttribute('data-pt-folder-picker', '1');
@@ -3663,6 +4450,9 @@
             var cleaned = cleanClientRelFolder(fInput.value);
             if (cleaned) {
               threadUiState.selectedFolder = cleaned;
+              if (threadUiState.selectedBackend === 'cc' || threadUiState.selectedBackend === 'agy') {
+                threadUiState.selectedBackend = '';
+              }
               renderMountedThreadSlots(true);
             }
           });
@@ -3692,6 +4482,9 @@
             pickCurBtn.textContent = '✓ Use ~/' + threadUiState.folderBrowsePath;
             pickCurBtn.addEventListener('click', function () {
               threadUiState.selectedFolder = threadUiState.folderBrowsePath;
+              if (threadUiState.selectedBackend === 'cc' || threadUiState.selectedBackend === 'agy') {
+                threadUiState.selectedBackend = '';
+              }
               renderMountedThreadSlots(true);
             });
             dirsRow.appendChild(pickCurBtn);
@@ -3709,6 +4502,9 @@
               dBtn.addEventListener('click', function () {
                 threadUiState.folderBrowsePath = dRel;
                 threadUiState.selectedFolder = dRel;
+                if (threadUiState.selectedBackend === 'cc' || threadUiState.selectedBackend === 'agy') {
+                  threadUiState.selectedBackend = '';
+                }
                 renderMountedThreadSlots(true);
               });
               dirsRow.appendChild(dBtn);
@@ -3744,6 +4540,8 @@
       items
         .map(function (it) {
           var j = getJobStateForThread(roomId, it.rootId);
+          var jVm = j ? formatJobVmInfo(j) : null;
+          var jBk = j ? formatJobBackendInfo(j) : null;
           return (
             it.rootId +
             ':' +
@@ -3754,6 +4552,10 @@
             (Number(seenMap[it.rootId] || 0) >= it.latestTs ? 's' : 'u') +
             ':' +
             (j ? normalizedJobUiState(j) : '') +
+            ':' +
+            (jVm ? jVm.sig : '') +
+            ':' +
+            (jBk ? jBk.id : '') +
             ':' +
             it.title
           );
@@ -3821,6 +4623,8 @@
           item.latestSender !== me;
         var job = getJobStateForThread(roomId, item.rootId);
         var jobUi = job ? normalizedJobUiState(job) : '';
+        var jobVm = job ? formatJobVmInfo(job) : null;
+        var jobBk = job ? formatJobBackendInfo(job) : null;
 
         var row = document.createElement('button');
         row.type = 'button';
@@ -3839,6 +4643,8 @@
           item.count > 0 ? replyCountLabel(item.count) : 'No replies yet',
         ];
         if (jobUi) metaBits.push(jobStatusLabel(jobUi));
+        if (jobBk) metaBits.push(jobBk.compact);
+        if (jobVm) metaBits.push(jobVm.compact);
         metaBits.push(formatLocalTime(item.latestTs || item.rootTs, settings));
         var meta = document.createElement('span');
         meta.className = 'pt-trow-meta';
@@ -4112,6 +4918,8 @@
             item.latestSender !== me;
           var job = getJobStateForThread(roomId, item.rootId);
           var jobUi = job ? normalizedJobUiState(job) : '';
+          var jobVm = job ? formatJobVmInfo(job) : null;
+          var jobBk = job ? formatJobBackendInfo(job) : null;
 
           var btn = document.createElement('button');
           btn.type = 'button';
@@ -4124,6 +4932,8 @@
           btn.title =
             item.title +
             (jobUi ? ' · ' + jobStatusLabel(jobUi) : '') +
+            (jobBk ? ' · ' + jobBk.compact : '') +
+            (jobVm ? ' · ' + jobVm.compact : '') +
             (item.count > 0 ? ' · ' + replyCountLabel(item.count) : '') +
             (isUnread ? ' · unread' : '');
 
@@ -4131,6 +4941,14 @@
           titleSpan.className = 'pewter-thread-card-title';
           titleSpan.textContent = item.title;
           btn.appendChild(titleSpan);
+
+          if (jobVm) {
+            var vmChip = document.createElement('span');
+            vmChip.className = 'pewter-job-vm-chip';
+            vmChip.setAttribute('data-pt-sidebar-vm', jobVm.state);
+            vmChip.textContent = 'VM';
+            btn.appendChild(vmChip);
+          }
 
           if (jobUi) {
             var jDot = document.createElement('span');
@@ -4405,10 +5223,18 @@
 
             var job = getJobStateForThread(roomId, rootInfo.rootId);
             var jobUi = job ? normalizedJobUiState(job) : '';
+            var jobVm = job ? formatJobVmInfo(job) : null;
+            var jobBk = job ? formatJobBackendInfo(job) : null;
             var pillMeta =
               rootInfo.count > 0 && rootInfo.latestTs
                 ? 'Last reply ' + formatLocalTime(rootInfo.latestTs, settings)
                 : '';
+            if (jobVm) {
+              pillMeta = jobVm.compact + (pillMeta ? ' · ' + pillMeta : '');
+            }
+            if (jobBk) {
+              pillMeta = jobBk.compact + (pillMeta ? ' · ' + pillMeta : '');
+            }
             if (jobUi) {
               pillMeta = jobStatusLabel(jobUi) + (pillMeta ? ' · ' + pillMeta : '');
             }

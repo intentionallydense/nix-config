@@ -27,8 +27,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "53aa39801be055dc8f351fce3396aa07bdc3a43b"; # main: Claude Code + Antigravity backends (agy uses T3's antigravity + login), picker (reviewed 12-30)
-    hash = "sha256-KiElhWyb2aDTZbhmSK+Uvk5ME5SezvK7Ib+RPaTJwXw=";
+    rev = "88fd9121f5837b98eb27fd8283760917bbf65339"; # main: VM jobs (Hetzner, cred proxy, #jobs VM wake + Finish), #jobs backend choice (reviewed by Mica 12-30)
+    hash = "sha256-vxzyLIB9BmkcdF0f3ys0Gd0JhtKjep2I9tHMalPqfPM=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
@@ -100,7 +100,7 @@ in
 
   sops.secrets.opencode_go_key = { }; # root-only; systemd hands it to the unit
   sops.secrets.hetzner_api_key = { }; # VM jobs: Hetzner Cloud (Sylvia's "tin" token), to ligand and ligand-vm-reap
-  sops.secrets.ligand_github_token = { }; # VM jobs: the credential proxy's GitHub token (fine-grained, contents RW)
+  sops.secrets.github_token = { }; # VM jobs: the credential proxy's GitHub token (fine-grained, contents RW)
   sops.secrets.pewter_ligand_token = { }; # @ligand's Pewter access token: to ligand and pewter-ligand-waker as credentials
 
   systemd.services.ligand = {
@@ -119,7 +119,7 @@ in
         "go_key:${config.sops.secrets.opencode_go_key.path}"
         "pewter_token:${config.sops.secrets.pewter_ligand_token.path}"
         "hcloud:${config.sops.secrets.hetzner_api_key.path}"
-        "github:${config.sops.secrets.ligand_github_token.path}"
+        "github:${config.sops.secrets.github_token.path}"
       ];
       SupplementaryGroups = [ "pewter-wake" ];
       StateDirectory = "ligand";

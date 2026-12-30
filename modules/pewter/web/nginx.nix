@@ -84,13 +84,13 @@ in
       '';
     };
 
-    # Mica 3a3c8b5: authenticated `#jobs` thread-header Pause / Resume / Stop bridge to local `ligand`,
-    # gated by Continuwuity Bearer auth + Room v12 moderator/admin power >= 50.
+    # Mica 3a3c8b5 + 01174a1: authenticated `#jobs` thread-header Pause / Resume / Stop / Finish VM bridge to local
+    # `ligand`, gated by Continuwuity Bearer auth + room power (Finish VM: admin). 150s covers the 120s vm_detach push.
     "^~ /_pewter/jobs/" = {
       proxyPass = transcribeUpstream;
       extraConfig = ''
         client_max_body_size 64k;
-        proxy_read_timeout 30s;
+        proxy_read_timeout 150s;
         add_header X-Content-Type-Options "nosniff" always;
       '';
     };
