@@ -48,13 +48,20 @@ let
       homeserver = "https://pewter.intentiondense.net";
       token = "file:/run/credentials/ligand.service/pewter_token";
       owner = "sylvia";
-      projects.ligand = { path = "~/src/ligand"; model = "deepseek-v4.1-flash"; sandbox = true; }; # ~/src/ligand: a clone of the public repo
+      projects.ligand = { path = "~/src/ligand"; model = "deepseek-v4.1-flash"; sandbox = true; github = "intentionallydense/ligand"; }; # ~/src/ligand: a clone of the public repo; github: what a VM job clones
       wake_key.path = "/run/ligand-pewter/wake.key";
       control_key.path = "/run/ligand-pewter/control.key"; # trust pewter-control: Pewter's #jobs bridge (pewter-transcribe, in pewter-wake)
     };
     # the Claude Code backend (docs/backends.md): one long-lived `claude` per session, as iodide with iodide's own login.
     # Not in sandboxes. Antigravity: agy.py finds T3's install and login under ~/.t3 at each start.
     claude_code = { bin = "/home/iodide/.local/bin/claude"; };
+    # VM jobs (docs/wire.md "VM jobs"): a session whose tools run on a throwaway Hetzner VM. The tokens stay with the
+    # server (credentials below); the worker holds only the ssh key (~/.cache/ligand/vm). No caps (Sylvia 12-30);
+    # every VM is deleted at its own deadline by ligand-vm-reap.
+    vm = {
+      hcloud_token_file = "/run/credentials/ligand.service/hcloud";
+      github_token_file = "/run/credentials/ligand.service/github";
+    };
     sandbox_ro_paths = [ "~/.agents/skills" ];  # skills (docs/wire.md) are readable in sandboxes too
     previews.address = "https://*.preview.intentiondense.net";  # an agent's dev server in the browser, as p-<session>-<port>.preview. (modules/tailnet-https)
     sandboxes = true;  # opt-in bwrap sessions with reviewed merge (enabled 2026-12-15 after six review rounds)
@@ -92,6 +99,8 @@ in
   environment.systemPackages = [ admin ];
 
   sops.secrets.opencode_go_key = { }; # root-only; systemd hands it to the unit
+  sops.secrets.hetzner_api_key = { }; # VM jobs: Hetzner Cloud (Sylvia's "tin" token), to ligand and ligand-vm-reap
+  sops.secrets.ligand_github_token = { }; # VM jobs: the credential proxy's GitHub token (fine-grained, contents RW)
   sops.secrets.pewter_ligand_token = { }; # @ligand's Pewter access token: to ligand and pewter-ligand-waker as credentials
 
   systemd.services.ligand = {
@@ -109,6 +118,8 @@ in
       LoadCredential = [
         "go_key:${config.sops.secrets.opencode_go_key.path}"
         "pewter_token:${config.sops.secrets.pewter_ligand_token.path}"
+        "hcloud:${config.sops.secrets.hetzner_api_key.path}"
+        "github:${config.sops.secrets.ligand_github_token.path}"
       ];
       SupplementaryGroups = [ "pewter-wake" ];
       StateDirectory = "ligand";
@@ -125,11 +136,28 @@ in
     } // import ../hardening.nix;
   };
 
+  # VM jobs' backstop: deletes every ligand-labelled VM past its deadline, whatever the server thinks
+  systemd.services.ligand-vm-reap = {
+    description = "delete ligand job VMs past their deadline";
+    serviceConfig = {
+      Type = "oneshot";
+      User = "ligand";
+      Group = "ligand";
+      LoadCredential = [ "hcloud:${config.sops.secrets.hetzner_api_key.path}" ];
+      Environment = [ "HCLOUD_TOKEN_FILE=%d/hcloud" ];
+      ExecStart = "${run "ligand.vm"} reap";
+    } // import ../hardening.nix;
+  };
+  systemd.timers.ligand-vm-reap = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = { OnBootSec = "2min"; OnUnitActiveSec = "5min"; };
+  };
+
   systemd.services.ligand-worker = {
     description = "ligand worker (runs tool calls as ${username})";
     wantedBy = [ "multi-user.target" ];
     environment.PYTHONUNBUFFERED = "1";
-    path = [ pkgs.bubblewrap pkgs.passt pkgs.iproute2 pkgs.util-linux pkgs.poppler-utils "/run/wrappers" "/run/current-system/sw" ];  # bwrap for sandboxed sessions (tested unprivileged on tin, 0.13.1); passt, iproute2, util-linux: their own network; poppler: PDFs in web_fetch
+    path = [ pkgs.openssh pkgs.bubblewrap pkgs.passt pkgs.iproute2 pkgs.util-linux pkgs.poppler-utils "/run/wrappers" "/run/current-system/sw" ];  # bwrap for sandboxed sessions (tested unprivileged on tin, 0.13.1); passt, iproute2, util-linux: their own network; poppler: PDFs in web_fetch
     serviceConfig = {
       Type = "simple";
       User = username;
