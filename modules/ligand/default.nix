@@ -27,8 +27,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "cc93c773ab804df3a3e1a81054ec1c379fe335fc"; # main: Pewter wake sink + pewter-jobs (#jobs controls, job state, folder picker; reviewed by Mica 12-28)
-    hash = "sha256-VEAdHQiO7S+oS2oysCX0Y0p3rZ0LKDIJXLKiIQDk610=";
+    rev = "e2d97ef4c5945d2636542cc73617c6d9b2c94207"; # main: Claude Code + Antigravity backends, backend picker (reviewed by Weft & Mica 12-30)
+    hash = "sha256-XISYyLFAf9ZvlarzRPb7dEcKYeXnnDZbkuIdC8AL7Xs=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
@@ -52,6 +52,9 @@ let
       wake_key.path = "/run/ligand-pewter/wake.key";
       control_key.path = "/run/ligand-pewter/control.key"; # trust pewter-control: Pewter's #jobs bridge (pewter-transcribe, in pewter-wake)
     };
+    # the Claude Code backend (docs/backends.md): one long-lived `claude` per session, as iodide with iodide's own login.
+    # Not in sandboxes. Antigravity isn't installed on tin yet, so its backend fails cleanly until it is.
+    claude_code = { bin = "/home/iodide/.local/bin/claude"; };
     sandbox_ro_paths = [ "~/.agents/skills" ];  # skills (docs/wire.md) are readable in sandboxes too
     previews.address = "https://*.preview.intentiondense.net";  # an agent's dev server in the browser, as p-<session>-<port>.preview. (modules/tailnet-https)
     sandboxes = true;  # opt-in bwrap sessions with reviewed merge (enabled 2026-12-15 after six review rounds)
