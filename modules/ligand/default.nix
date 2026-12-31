@@ -27,8 +27,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "1890595dbe9ee1d9ca037ca99db71324de883a6c"; # main: job starts say why they failed, spawn_peer backend + end_peer, Mica's VM crew UI (12-31)
-    hash = "sha256-rMMWiFAgNPuKTH8mhimm0+GJs+P1whdAiDjSDr6J++M=";
+    rev = "32095e7f32a5fa835312915eaa5ec731068b2ecc"; # main: job accounts (@job-* appservice), Hetzner errors say why, one not-started note (12-31)
+    hash = "sha256-QcGEC7aFu7nZgym8P+YeVgSB52ckB3qTAg/YOy4qD5g=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
@@ -52,6 +52,9 @@ let
       projects.ligand = { path = "~/src/ligand"; model = "deepseek-v4.1-flash"; sandbox = true; github = "intentionallydense/ligand"; }; # ~/src/ligand: a clone of the public repo; github: what a VM job clones
       wake_key.path = "/run/ligand-pewter/wake.key";
       control_key.path = "/run/ligand-pewter/control.key"; # trust pewter-control: Pewter's #jobs bridge (pewter-transcribe, in pewter-wake)
+      # job accounts (ligand docs/job-accounts.md, 12-31): each #jobs agent posts as @job-<handle>[-<peer>] through the
+      # appservice registered in #admins (pewter nix/ligand-jobs-appservice.example.yaml). Its as_token stays in this unit.
+      appservice = { token = "file:/run/credentials/ligand.service/pewter_as"; prefix = "job-"; };
     };
     # the Claude Code backend (docs/backends.md): one long-lived `claude` per session, as iodide with iodide's own login.
     # Not in sandboxes. Antigravity: agy.py finds T3's install and login under ~/.t3 at each start.
@@ -107,6 +110,7 @@ in
   sops.secrets.hetzner_api_key = { }; # VM jobs: Hetzner Cloud (Sylvia's "tin" token), to ligand and ligand-vm-reap
   sops.secrets.github_token = { }; # VM jobs: the credential proxy's GitHub token (fine-grained, contents RW)
   sops.secrets.claude_code_oauth_token = { }; # cc VM jobs: `claude setup-token` (never tin's ~/.claude: its refresh tokens rotate)
+  sops.secrets.pewter_appservice_token = { }; # job accounts: the @job-* appservice's as_token (Sylvia makes it; same value as in the #admins registration)
   sops.secrets.pewter_ligand_token = { }; # @ligand's Pewter access token: to ligand and pewter-ligand-waker as credentials
 
   systemd.services.ligand = {
@@ -127,6 +131,7 @@ in
         "hcloud:${config.sops.secrets.hetzner_api_key.path}"
         "github:${config.sops.secrets.github_token.path}"
         "claude:${config.sops.secrets.claude_code_oauth_token.path}"
+        "pewter_as:${config.sops.secrets.pewter_appservice_token.path}"
       ];
       SupplementaryGroups = [ "pewter-wake" ];
       StateDirectory = "ligand";
