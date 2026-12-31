@@ -27,8 +27,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "450a24ddf0f36e1c60dd33b4a2a726926fbab06d"; # main: owner follow-ups never capped, blocked wakes say so, VM sizes + resize (12-31)
-    hash = "sha256-KR2qHYfgzGH5p8DfP6b6dEUuGfNMvxQnNbPPOcjim4M=";
+    rev = "2bd1a4e86bb0301f94925b8e286a67e8ba0f04de"; # main: + VM reconnect after restart, Mica's pewter_post file uploads (12-31)
+    hash = "sha256-gzjpVidqLAi7Ie/uSWUMP0PHEmVKuv73kHK3jXFCxk0=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
