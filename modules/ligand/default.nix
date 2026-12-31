@@ -27,8 +27,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "77d642e1301315e13a92b44b97f38b398c60fad6"; # main: image-Read freeze fix, pewter_fetch, owner restarts Stopped jobs, backend/model via Pewter, more cc models, picker fix (12-31)
-    hash = "sha256-hS8EnXLaTLL6d8S45dg0ODfq1ddjSrUf5dAbu2pbM0Q=";
+    rev = "a725cbc2978b142a0e26646d4c76ede16757611e"; # main: VM sleep after 30 min idle (snapshot, wake on next turn), pre-turn tunnel check + reattach fixes (12-31)
+    hash = "sha256-Il4v9H7otdKEyDXUblSlHrdcqZSGPUV9mJZd3wQOw+4=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
