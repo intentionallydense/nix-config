@@ -27,8 +27,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "590737161c5fe8ea693066f9153104759d978ba0"; # main: #jobs VM peers (spawn_peer) + cc/agy on VM jobs (Mica reviewed 12-31)
-    hash = "sha256-hw2cc54QCaHchbg3j94K6Y8evtMpY99Ar0+HRXuirZo=";
+    rev = "09c8866129a8a9c81fc2f14c7462f5de5d60caf3"; # main: + Mica's pewter_mcp (cc/agy get Pewter + spawn_peer; VM tokens scoped to the job thread; reviewed 12-31)
+    hash = "sha256-k5OnmG1cpMB02VTrjVyxCdo2kxPTBs1enr1NgfpVKPo=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
