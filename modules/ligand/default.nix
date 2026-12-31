@@ -27,8 +27,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "b9ebcce15795663c1f80d6f85a6a56c4cf2dddd1"; # main: + agent_preamble (Sylvia 12-31: ~/.agents/PREAMBLE.md before every cc/agy session)
-    hash = "sha256-mODl0MdbB+wEFSfhcdei/6O76F70CSQ4mPHOT8P8nyM=";
+    rev = "b621b195d75bf3a2b962cba802332bdf573e5e35"; # main: + agent_preamble (cc system prompt / agy first prompt) + Mica's model picker (reviewed 12-31)
+    hash = "sha256-oksHxWTyzdFiUjPuxqZBAziwxFcpp5G/6edqUVh0MGM=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
