@@ -31,7 +31,7 @@ let
       default_wake = "mentions";
       sink = {
         type = "command";
-        timeout = 30;
+        timeout = 180; # a VM job start waits for its VM (~45-90 s)
         argv = [
           py "-I" "${./pewter-wake-filter.py}"
           py "-I" "${ligandSrc}/server/bin/ligand-pewter-wake"

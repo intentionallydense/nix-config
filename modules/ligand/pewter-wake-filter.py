@@ -37,7 +37,7 @@ def main(argv):
         return 0
     job["ligand"], job["events"] = ligand, events
     try:
-        r = subprocess.run(argv[1:], input=json.dumps(job).encode(), timeout=28)
+        r = subprocess.run(argv[1:], input=json.dumps(job).encode(), timeout=175)
     except (OSError, subprocess.TimeoutExpired) as e:
         print(f"pewter-wake-filter: {e}", file=sys.stderr)
         return 1
