@@ -27,8 +27,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "32095e7f32a5fa835312915eaa5ec731068b2ecc"; # main: job accounts (@job-* appservice), Hetzner errors say why, one not-started note (12-31)
-    hash = "sha256-QcGEC7aFu7nZgym8P+YeVgSB52ckB3qTAg/YOy4qD5g=";
+    rev = "d43d0ea5d5cf3d2941209128d86d7aee49cf3dae"; # main: job accounts, VM job turns resume after a restart, auto-pin new jobs (12-31)
+    hash = "sha256-Q1lSgOnCM+gTt8wGaUwy2nrgt//UbsiCtRmzHzmCda8=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
