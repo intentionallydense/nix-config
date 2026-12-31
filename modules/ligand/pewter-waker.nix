@@ -15,8 +15,8 @@ let
   pewterSrc = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "pewter";
-    rev = "890aaa821466403469882df2121c3202e86261d6"; # Mica: job["ligand"]/job["events"], trailing-dot fix, job state only from @ligand
-    hash = "sha256-Nr5Iiu11hY2KmSOa2uzOzNcDyyqk3tRg4tMPF+H9liQ=";
+    rev = "ef0b57b3f6767dd67ec4d0931e4388bc6a415fc4"; # Mica 12-31: human wakes skip the rate hold, mention hop limit, waiting jobs kept, Finish route
+    hash = "sha256-HPcX346mFlmcYDacRtQZEVqbIojA4BeyP/KsZJDTAGA=";
   };
   py = "${pkgs.python3}/bin/python3";
   host = "pewter.intentiondense.net";

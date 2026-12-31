@@ -27,8 +27,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "b621b195d75bf3a2b962cba802332bdf573e5e35"; # main: + agent_preamble (cc system prompt / agy first prompt) + Mica's model picker (reviewed 12-31)
-    hash = "sha256-oksHxWTyzdFiUjPuxqZBAziwxFcpp5G/6edqUVh0MGM=";
+    rev = "450a24ddf0f36e1c60dd33b4a2a726926fbab06d"; # main: owner follow-ups never capped, blocked wakes say so, VM sizes + resize (12-31)
+    hash = "sha256-KR2qHYfgzGH5p8DfP6b6dEUuGfNMvxQnNbPPOcjim4M=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
