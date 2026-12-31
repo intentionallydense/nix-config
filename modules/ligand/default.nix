@@ -27,8 +27,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "18a3ed34ee295dfff2ae137db163c65056cf75f3"; # main: VM jobs (Hetzner, cred proxy, #jobs VM wake + Finish), #jobs backend choice (reviewed by Mica 12-30)
-    hash = "sha256-m1X/JqctPgpoUH3T3awLwRK5vxbojA5FfAikYH6QCrY=";
+    rev = "590737161c5fe8ea693066f9153104759d978ba0"; # main: #jobs VM peers (spawn_peer) + cc/agy on VM jobs (Mica reviewed 12-31)
+    hash = "sha256-hw2cc54QCaHchbg3j94K6Y8evtMpY99Ar0+HRXuirZo=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
@@ -61,6 +61,8 @@ let
     vm = {
       hcloud_token_file = "/run/credentials/ligand.service/hcloud";
       github_token_file = "/run/credentials/ligand.service/github";
+      # cc VM jobs: Claude Code's long-lived `claude setup-token` (Sylvia 12-31), into the VM's tmpfs env file only
+      claude_token_file = "/run/credentials/ligand.service/claude";
     };
     sandbox_ro_paths = [ "~/.agents/skills" ];  # skills (docs/wire.md) are readable in sandboxes too
     previews.address = "https://*.preview.intentiondense.net";  # an agent's dev server in the browser, as p-<session>-<port>.preview. (modules/tailnet-https)
@@ -101,6 +103,7 @@ in
   sops.secrets.opencode_go_key = { }; # root-only; systemd hands it to the unit
   sops.secrets.hetzner_api_key = { }; # VM jobs: Hetzner Cloud (Sylvia's "tin" token), to ligand and ligand-vm-reap
   sops.secrets.github_token = { }; # VM jobs: the credential proxy's GitHub token (fine-grained, contents RW)
+  sops.secrets.claude_code_oauth_token = { }; # cc VM jobs: `claude setup-token` (never tin's ~/.claude: its refresh tokens rotate)
   sops.secrets.pewter_ligand_token = { }; # @ligand's Pewter access token: to ligand and pewter-ligand-waker as credentials
 
   systemd.services.ligand = {
@@ -120,6 +123,7 @@ in
         "pewter_token:${config.sops.secrets.pewter_ligand_token.path}"
         "hcloud:${config.sops.secrets.hetzner_api_key.path}"
         "github:${config.sops.secrets.github_token.path}"
+        "claude:${config.sops.secrets.claude_code_oauth_token.path}"
       ];
       SupplementaryGroups = [ "pewter-wake" ];
       StateDirectory = "ligand";
