@@ -27,8 +27,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "2bd1a4e86bb0301f94925b8e286a67e8ba0f04de"; # main: + VM reconnect after restart, Mica's pewter_post file uploads (12-31)
-    hash = "sha256-gzjpVidqLAi7Ie/uSWUMP0PHEmVKuv73kHK3jXFCxk0=";
+    rev = "77d642e1301315e13a92b44b97f38b398c60fad6"; # main: image-Read freeze fix, pewter_fetch, owner restarts Stopped jobs, backend/model via Pewter, more cc models, picker fix (12-31)
+    hash = "sha256-hS8EnXLaTLL6d8S45dg0ODfq1ddjSrUf5dAbu2pbM0Q=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
@@ -64,6 +64,8 @@ let
       github_token_file = "/run/credentials/ligand.service/github";
       # cc VM jobs: Claude Code's long-lived `claude setup-token` (Sylvia 12-31), into the VM's tmpfs env file only
       claude_token_file = "/run/credentials/ligand.service/claude";
+      # the reaper deletes a job's VM at its deadline: 2 h by default cut Sylvia's live job off at 06:24 12-31 without warning
+      hours = 24;
     };
     sandbox_ro_paths = [ "~/.agents/skills" ];  # skills (docs/wire.md) are readable in sandboxes too
     previews.address = "https://*.preview.intentiondense.net";  # an agent's dev server in the browser, as p-<session>-<port>.preview. (modules/tailnet-https)
