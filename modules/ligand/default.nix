@@ -27,8 +27,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "a725cbc2978b142a0e26646d4c76ede16757611e"; # main: VM sleep after 30 min idle (snapshot, wake on next turn), pre-turn tunnel check + reattach fixes (12-31)
-    hash = "sha256-Il4v9H7otdKEyDXUblSlHrdcqZSGPUV9mJZd3wQOw+4=";
+    rev = "156ce9d165c7116cde02d69c7d1130f06bda4a13"; # main: VM sleep/wake + CPU-busy check, tunnel check, one agent per session, deleted-VM note (12-31)
+    hash = "sha256-CVWXsO3Qt5juGKlpoia7IRgZq0eMKF0f9eCOQzXpFws=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
