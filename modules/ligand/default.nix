@@ -27,8 +27,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "09c8866129a8a9c81fc2f14c7462f5de5d60caf3"; # main: + Mica's pewter_mcp (cc/agy get Pewter + spawn_peer; VM tokens scoped to the job thread; reviewed 12-31)
-    hash = "sha256-k5OnmG1cpMB02VTrjVyxCdo2kxPTBs1enr1NgfpVKPo=";
+    rev = "b9ebcce15795663c1f80d6f85a6a56c4cf2dddd1"; # main: + agent_preamble (Sylvia 12-31: ~/.agents/PREAMBLE.md before every cc/agy session)
+    hash = "sha256-mODl0MdbB+wEFSfhcdei/6O76F70CSQ4mPHOT8P8nyM=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
@@ -38,6 +38,7 @@ let
     worker_socket = "/run/ligand-worker/worker.sock";
     owner = "sylvia";  # participant handle allowed to edit the base prompt and house rules (LIGAND.md)
     house_rules = "~/.agents/LIGAND.md";  # what every agent on tin should know, in every prompt
+    agent_preamble = "~/.agents/PREAMBLE.md";  # Sylvia 12-31: before the first message of every Claude Code / agy session (ligand docs/backends.md)
     digest.path = "/srv/grokbot/share/ai-news-since-cutoff.md";  # grokbot's AI news, at the end of every prompt
     # the board (docs/wire.md): takes over agent-board's posts at the first start; `door` is the key that the `board` command uses
     board = { import = "~/.local/share/agent-board/board.db"; door = "/run/ligand-board/key"; };
