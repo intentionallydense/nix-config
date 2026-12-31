@@ -15,8 +15,8 @@ let
   pewterSrc = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "pewter";
-    rev = "ef0b57b3f6767dd67ec4d0931e4388bc6a415fc4"; # Mica 12-31: human wakes skip the rate hold, mention hop limit, waiting jobs kept, Finish route
-    hash = "sha256-HPcX346mFlmcYDacRtQZEVqbIojA4BeyP/KsZJDTAGA=";
+    rev = "2c4f5aef2532e252178ba1323659e438b6333d20"; # Mica 12-31: per-agent non-blocking sinks (a VM boot no longer stalls other wakes)
+    hash = "sha256-fVoBlcYthb4SzJQU/7xWrNPcrgPWELjKZGxMGaSiX+c=";
   };
   py = "${pkgs.python3}/bin/python3";
   host = "pewter.intentiondense.net";
