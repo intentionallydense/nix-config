@@ -15,8 +15,8 @@ let
   pewterSrc = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "pewter";
-    rev = "cf057960dbc9690f4d7c872b6d72f74808762c5d"; # Mica 12-31: @job-* appservice guards, held follow-up pings, CLI rename/archive, people-only root wakes under mentions
-    hash = "sha256-YBeMRsXKMwxS8iaQKNx5w/qcAxyzzZUsh3/4psQPouw=";
+    rev = "d2a1c330f29cb9cbb58abb68e5059f1064467bd2"; # Mica 01-01: @mention thread-switch crash fix, #jobs crew in Members sidebar
+    hash = "sha256-kQwKiWg2IdMHy4kTi1eOxejerCc1iJb2c9nJrUxts8A=";
   };
   py = "${pkgs.python3}/bin/python3";
   host = "pewter.intentiondense.net";

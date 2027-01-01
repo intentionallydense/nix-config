@@ -27,8 +27,8 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "intentionallydense";
     repo = "ligand";
-    rev = "d43d0ea5d5cf3d2941209128d86d7aee49cf3dae"; # main: job accounts, VM job turns resume after a restart, auto-pin new jobs (12-31)
-    hash = "sha256-Q1lSgOnCM+gTt8wGaUwy2nrgt//UbsiCtRmzHzmCda8=";
+    rev = "9f4cc20921cbaaedf7e166d46f083eaee673eede"; # main 01-01: #jobs follow-ups steer, create_repo, tag:job tailnet join, Mica review fixes
+    hash = "sha256-ZPD0fOFAAxHTv03SkDUFHYMx5OxjUBlBD3sGvTAPT64=";
   };
   py = "${pkgs.python3}/bin/python3";
   run = mod: "${py} -I -c 'import sys, runpy; sys.path.insert(0, \"${src}/server\"); sys.argv[0] = \"${mod}\"; runpy.run_module(\"${mod}\", run_name=\"__main__\")'";
@@ -67,6 +67,8 @@ let
       github_token_file = "/run/credentials/ligand.service/github";
       # cc VM jobs: Claude Code's long-lived `claude setup-token` (Sylvia 12-31), into the VM's tmpfs env file only
       claude_token_file = "/run/credentials/ligand.service/claude";
+      # each job VM joins the tailnet as tag:job (reusable, ephemeral, pre-approved key; ACL: Argon/Sylvia 01-01)
+      tailscale_key_file = "/run/credentials/ligand.service/tailscale";
       # the reaper deletes a job's VM at its deadline: 2 h by default cut Sylvia's live job off at 06:24 12-31 without warning
       hours = 24;
     };
@@ -111,6 +113,7 @@ in
   sops.secrets.github_token = { }; # VM jobs: the credential proxy's GitHub token (fine-grained, contents RW)
   sops.secrets.claude_code_oauth_token = { }; # cc VM jobs: `claude setup-token` (never tin's ~/.claude: its refresh tokens rotate)
   sops.secrets.pewter_appservice_token = { }; # job accounts: the @job-* appservice's as_token (Sylvia makes it; same value as in the #admins registration)
+  sops.secrets.tailscale_jobs_key = { }; # VM jobs: tag:job auth key (Sylvia added 01-01), read by ligand per VM, sent to it over ssh stdin
   sops.secrets.pewter_ligand_token = { }; # @ligand's Pewter access token: to ligand and pewter-ligand-waker as credentials
 
   systemd.services.ligand = {
@@ -132,6 +135,7 @@ in
         "github:${config.sops.secrets.github_token.path}"
         "claude:${config.sops.secrets.claude_code_oauth_token.path}"
         "pewter_as:${config.sops.secrets.pewter_appservice_token.path}"
+        "tailscale:${config.sops.secrets.tailscale_jobs_key.path}"
       ];
       SupplementaryGroups = [ "pewter-wake" ];
       StateDirectory = "ligand";
